@@ -1,0 +1,52 @@
+<Window x:Class="Orbit.App.Views.ActionPickerWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Choose an action" Width="560" Height="530" MinWidth="400" MinHeight="360"
+        WindowStartupLocation="CenterOwner" ShowInTaskbar="False"
+        Background="{StaticResource SurfaceBrush}" Foreground="{StaticResource TextPrimaryBrush}">
+    <DockPanel Margin="16">
+        <StackPanel DockPanel.Dock="Top">
+            <TextBlock Text="Search by name or description" Margin="0,0,0,4" />
+            <TextBox x:Name="SearchBox" Style="{StaticResource OrbitTextBox}" TextChanged="FilterChanged"
+                     AutomationProperties.Name="Search assignable actions" Margin="0,0,0,8" />
+            <Button x:Name="FolderAction" Content="Add folder or drive…" Click="Folder_Click"
+                    AutomationProperties.AutomationId="Orbit.Picker.AddFolder" Visibility="Collapsed"
+                    Style="{StaticResource SubtleButton}" HorizontalAlignment="Left" Margin="0,0,0,8"/>
+            <ComboBox x:Name="Categories" SelectionChanged="FilterChanged"
+                      AutomationProperties.Name="Action category" Margin="0,0,0,12" />
+        </StackPanel>
+        <DockPanel DockPanel.Dock="Bottom" Margin="0,12,0,0">
+            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                <Button Content="Cancel" IsCancel="True" Style="{StaticResource SubtleButton}" Margin="0,0,8,0" />
+                <Button Content="Assign" IsDefault="True" Click="Assign_Click"
+                        AutomationProperties.AutomationId="Orbit.Picker.Assign">
+                    <Button.Style>
+                        <Style TargetType="Button" BasedOn="{StaticResource AccentButton}">
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding SelectedItem, ElementName=Choices}" Value="{x:Null}">
+                                    <Setter Property="IsEnabled" Value="False" />
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </Button.Style>
+                </Button>
+            </StackPanel>
+            <TextBlock x:Name="EmptyMessage" Text="No matching actions." VerticalAlignment="Center" />
+        </DockPanel>
+        <ListBox x:Name="Choices" Background="{StaticResource SurfaceBrush}" Foreground="{StaticResource TextPrimaryBrush}"
+                 AutomationProperties.AutomationId="Orbit.Picker.Choices" MouseDoubleClick="Choices_DoubleClick">
+            <ListBox.ItemTemplate>
+                <DataTemplate>
+                    <StackPanel Orientation="Horizontal" Margin="4">
+                        <TextBlock Text="{Binding Icon}" FontFamily="{StaticResource IconFont}" Width="28" VerticalAlignment="Center" />
+                        <StackPanel>
+                            <TextBlock Text="{Binding Name}" FontWeight="Medium" />
+                            <TextBlock Text="{Binding Category}" Foreground="{StaticResource TextSecondaryBrush}" />
+                            <TextBlock Text="{Binding Description}" TextWrapping="Wrap" MaxWidth="375" />
+                        </StackPanel>
+                    </StackPanel>
+                </DataTemplate>
+            </ListBox.ItemTemplate>
+        </ListBox>
+    </DockPanel>
+</Window>

@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024" fill="none">
+  <!-- Subtle dark container surface with refined border -->
+  <rect x="32" y="32" width="960" height="960" rx="220" fill="#101114" />
+  <rect x="32" y="32" width="960" height="960" rx="220" stroke="#1B1D22" stroke-width="8" />
+  <!-- Center Brand Mark -->
+  <g transform="translate(262, 262) scale(5.0)">
+    <!-- Central Core -->
+    <circle cx="50" cy="50" r="11" fill="#536DFE" />
+    <!-- Outer Kinetic Arc -->
+    <path d="M 58.8 16.1 A 35 35 0 1 1 16.1 58.8" stroke="#F5F6F8" stroke-width="8" stroke-linecap="round" />
+    <!-- Satellite Node -->
+    <circle cx="73" cy="27" r="7.5" fill="#536DFE" />
+  </g>
+</svg>

@@ -1,0 +1,308 @@
+using System.IO;
+using Microsoft.Data.Sqlite;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging.Abstractions;
+using Orbit.Actions.ActionRegistry;
+using Orbit.App.ViewModels;
+using Orbit.Core.Interfaces;
+using Orbit.Core.Models;
+using Orbit.Infrastructure.Database;
+using Orbit.Infrastructure.Repositories;
+using Orbit.Workflows.Engine;
+using Xunit;
+
+namespace Orbit.App.Tests;
+
+public sealed class AssignmentTests
+{
+    [Fact]
+    public Task GlassStarterLinksRealActionsAndKeepsTheExistingDefaultOnUpgrade() => InDatabase(async database =>
+    {
+        var starter = new StarterMenuService(database);
+        var menus = new RadialMenuRepository(database);
+        var actions = new ActionRepository(database);
+        var id = await starter.CreateAsync("glass-profile", initial: true, glass: true);
+        var saved = (await menus.GetByIdAsync(id))!;
+        Assert.Equal(new[] { "Applications", "Volume", "Brightness", "Quick Text", "Windows", "Media", "Tools", "Settings" },
+            saved.Sectors.Select(sector => sector.Label));
+        foreach (var sector in saved.Sectors)
+        {
+            Assert.True(sector.HasAssignment);
+            if (sector.SubMenuId != null)
+                Assert.All((await menus.GetByIdAsync(sector.SubMenuId))!.Sectors, child => Assert.NotNull(child.ActionId));
+            else
+                Assert.NotNull(await actions.GetByIdAsync(sector.ActionId!));
+        }
+        saved.Name = "Personal dial";
+        await menus.UpdateAsync(saved);
+        Assert.Equal(id, await starter.CreateAsync("glass-profile", initial: true, glass: true));
+        Assert.Equal("Personal dial", (await menus.GetByIdAsync(id))!.Name);
+    });
+
+    [Fact]
+    public Task GlassPreferencesAndApplicationHistoryPersistIndependently() => InDatabase(async database =>
+    {
+        var settings = new SettingsRepository(database);
+        var history = new ApplicationHistory(database);
+        var current = await settings.GetAsync();
+        current.Glass = new GlassPreferences
+        {
+            Appearance = "Light Glass", Opacity = 97, VolumeKey = "Alt+V",
+            MouseActivation = "Middle button hold", ReleaseToExecute = true
+        };
+        await settings.SaveAsync(current);
+        var action = new OrbitAction { Target = "notepad.exe", Name = "Notepad" };
+        await history.RecordLaunchAsync(action);
+        await history.ToggleFavouriteAsync(action);
+        var entry = Assert.Single(await history.ReadAsync());
+        Assert.True(entry.Favourite);
+        Assert.NotEmpty(entry.LastLaunch);
+        await history.ToggleFavouriteAsync(action);
+        Assert.False(Assert.Single(await history.ReadAsync()).Favourite);
+        var saved = (await settings.GetAsync()).Glass;
+        Assert.Equal("Light Glass", saved.Appearance);
+        Assert.Equal(97, saved.Opacity);
+        Assert.Equal("Alt+V", saved.VolumeKey);
+        Assert.True(saved.ReleaseToExecute);
+    });
+
+    [Fact]
+    public Task ContextMenuPreferencesPersistFilterAndReorderWithoutBypassingAvailability() => InDatabase(async database =>
+    {
+        var repository = new SettingsRepository(database);
+        var settings = await repository.GetAsync();
+        Assert.Empty(settings.Glass.ContextRadialKey);
+        settings.Glass.ContextRadialKey = "Ctrl+Alt+F8";
+        settings.Glass.HiddenContextActions = ["ctx.file.copy_paths"];
+        settings.Glass.ContextActionOrder = ["ctx.file.details", "ctx.file.copy_names", "ctx.file.open_folder"];
+        await repository.SaveAsync(settings);
+
+        var restored = await repository.GetAsync();
+        Assert.Equal("Ctrl+Alt+F8", restored.Glass.ContextRadialKey);
+        Assert.Null(Orbit.App.Views.AppHotkeys.Validate(restored));
+        restored.Glass.ContextRadialKey = restored.RadialActivationKey;
+        Assert.Contains("different", Orbit.App.Views.AppHotkeys.Validate(restored));
+        var registry = new Orbit.Actions.Context.ContextActionRegistry(
+            NullLogger<Orbit.Actions.Context.ContextActionRegistry>.Instance);
+        registry.RegisterAction(new ContextActionDescriptor
+        {
+            Id = "fixture.not_available", SupportedContext = ContextType.FileSelection,
+            Order = -1, CanExecute = _ => false
+        });
+
+        var snapshot = new ContextSnapshot { PrimaryContextType = ContextType.FileSelection, SelectedFilePaths = [@"B:\fixture.txt"] };
+        var actions = registry.GetActionsForContext(snapshot, restored.Glass);
+        Assert.Equal(new[] { "ctx.file.details", "ctx.file.copy_names" }, actions.Take(2).Select(action => action.Id));
+        Assert.DoesNotContain(actions, action => action.Id is "ctx.file.copy_paths" or "fixture.not_available");
+    });
+
+    [Fact]
+    public Task DialPinsPersistInOrderAndRespectTheOuterRingCapacity() => InDatabase(async database =>
+    {
+        var history = new ApplicationHistory(database);
+        var apps = Enumerable.Range(0, ApplicationHistory.MaximumDialPins + 1)
+            .Select(i => new OrbitAction { Name = $"Fixture {i}", Target = $"fixture-{i}.exe" }).ToArray();
+        foreach (var app in apps.Take(ApplicationHistory.MaximumDialPins))
+            Assert.True(await history.ToggleFavouriteAsync(app));
+        Assert.False(await history.ToggleFavouriteAsync(apps[^1]));
+        await history.RecordLaunchAsync(apps[4]);
+
+        var reopened = new ApplicationHistory(database);
+        Assert.Equal(apps.Take(ApplicationHistory.MaximumDialPins).Select(app => app.Target),
+            (await reopened.ReadDialPinsAsync()).Select(pin => pin.Target));
+        Assert.True(await reopened.ToggleFavouriteAsync(apps[0]));
+        Assert.True(await reopened.ToggleFavouriteAsync(apps[^1]));
+        Assert.Equal(apps.Skip(1).Select(app => app.Target), (await history.ReadDialPinsAsync()).Select(pin => pin.Target));
+    });
+
+    [Fact]
+    public Task FolderAndDrivePinsPersistAndRepeatedPinningDoesNotUnpin() => InDatabase(async database =>
+    {
+        var history = new ApplicationHistory(database);
+        var folder = ActionCatalog.CreateFolderAction(@"C:\Orbit fixture\Projects\");
+        var drive = ActionCatalog.CreateFolderAction(@"C:\");
+        Assert.Equal("Projects", folder.Name);
+        Assert.Equal(@"C:\Orbit fixture\Projects", folder.Target);
+        Assert.Equal("C:", drive.Name);
+        Assert.Equal(@"C:\", drive.Target);
+        Assert.True(await history.PinAsync(folder));
+        Assert.True(await history.PinAsync(drive));
+        await history.RecordLaunchAsync(folder);
+        Assert.True(await history.PinAsync(folder));
+
+        var reopened = new ApplicationHistory(database);
+        var pins = await reopened.ReadDialPinsAsync();
+        Assert.Collection(pins,
+            pin => { Assert.Equal(ActionType.OpenFolder, pin.Type); Assert.Equal(folder.Target, pin.Target); Assert.NotEmpty(pin.LastLaunch); },
+            pin => { Assert.Equal(ActionType.OpenFolder, pin.Type); Assert.Equal(drive.Target, pin.Target); });
+        Assert.True(await reopened.ToggleFavouriteAsync(folder));
+        Assert.Equal(drive.Target, Assert.Single(await reopened.ReadDialPinsAsync()).Target);
+    });
+
+    [Fact]
+    public Task StarterCreationIsIdempotentAndExistingCustomizationSurvives() => InDatabase(async database =>
+    {
+        var menus = new RadialMenuRepository(database);
+        var actions = new ActionRepository(database);
+        var starter = new StarterMenuService(database);
+        var id = await starter.CreateAsync("fixture", initial: true);
+        var first = (await menus.GetByIdAsync(id))!;
+        Assert.Equal(8, first.Sectors.Count);
+        Assert.All(first.Sectors, sector => Assert.True(sector.HasAssignment));
+        Assert.Equal(8, (await actions.GetAllAsync()).Count);
+
+        first.Name = "Customized";
+        first.Sectors[0].ActionId = null;
+        await menus.UpdateAsync(first);
+        Assert.Equal(id, await starter.CreateAsync("fixture", initial: true));
+        var after = (await menus.GetByIdAsync(id))!;
+        Assert.Equal("Customized", after.Name);
+        Assert.False(after.Sectors[0].HasAssignment);
+        var restored = await starter.CreateAsync("fixture", initial: false);
+        Assert.NotEqual(id, restored);
+        Assert.False((await menus.GetByIdAsync(id))!.IsDefault);
+        Assert.True((await menus.GetByIdAsync(restored))!.IsDefault);
+    });
+
+    [Fact]
+    public Task InvalidReferencesAndSubmenuCyclesRollBackTheEntireMenuSave() => InDatabase(async database =>
+    {
+        var menus = new RadialMenuRepository(database);
+        var parent = new RadialMenu { Name = "Parent", IsDefault = false };
+        var child = new RadialMenu { Name = "Child", IsDefault = false };
+        parent.Sectors.Add(new() { MenuId = parent.Id });
+        child.Sectors.Add(new() { MenuId = child.Id });
+        await menus.InsertAsync(parent);
+        await menus.InsertAsync(child);
+
+        parent.Sectors[0].SubMenuId = child.Id;
+        await menus.UpdateAsync(parent);
+        child.Name = "Unsaved replacement";
+        child.Sectors[0].SubMenuId = parent.Id;
+        var cycle = await Assert.ThrowsAsync<MenuAssignmentException>(() => menus.UpdateAsync(child));
+        Assert.Contains("cycle", cycle.Message);
+        Assert.Equal("Child", (await menus.GetByIdAsync(child.Id))!.Name);
+
+        child.Sectors[0].SubMenuId = null;
+        child.Sectors[0].ActionId = "missing";
+        await Assert.ThrowsAsync<MenuAssignmentException>(() => menus.UpdateAsync(child));
+        Assert.False((await menus.GetByIdAsync(child.Id))!.Sectors[0].HasAssignment);
+        Assert.Equal(child.Id, (await menus.GetByIdAsync(parent.Id))!.Sectors[0].SubMenuId);
+    });
+
+    [Fact]
+    public Task WorkflowUsesTheLatestSavedActionAndDisabledActionsNeverReachExecutor() => InDatabase(async database =>
+    {
+        var actions = new ActionRepository(database);
+        var workflows = new WorkflowRepository(database);
+        var executor = new RecordingExecutor();
+        var registry = new ActionExecutorRegistry([executor], NullLogger<ActionExecutorRegistry>.Instance);
+        var engine = new WorkflowEngine(registry, NullLogger<WorkflowEngine>.Instance,
+            new ExecutionLogRepository(database), actions);
+        var action = new OrbitAction { Type = ActionType.ShowNotification, Name = "Shared", Target = "Original" };
+        await actions.InsertAsync(action);
+        var workflow = new Workflow { Name = "Shared action fixture" };
+        workflow.Steps.Add(new() { WorkflowId = workflow.Id, Name = action.Name, ActionId = action.Id, DelayAfterMs = 0 });
+        await workflows.InsertAsync(workflow);
+        var saved = (await workflows.GetByIdAsync(workflow.Id))!;
+
+        action.Target = "Updated";
+        await actions.UpdateAsync(action);
+        Assert.Equal(WorkflowStatus.Completed, (await engine.ExecuteAsync(saved)).Status);
+        Assert.Equal(new[] { "Updated" }, executor.Targets);
+        Assert.False(await actions.DeleteAsync(action.Id));
+        action.IsEnabled = false;
+        await actions.UpdateAsync(action);
+        var result = await engine.ExecuteAsync(saved);
+        Assert.Equal(WorkflowStatus.Failed, result.Status);
+        Assert.Contains("disabled", Assert.Single(result.Steps).ErrorMessage);
+        Assert.Single(executor.Targets);
+    });
+
+    [Fact]
+    public Task ProductionCatalogReusesSnippetByIdAndOffersOnlyCompatibleDestinations() => InDatabase(async database =>
+    {
+        var services = new ServiceCollection();
+        services.AddLogging();
+        App.ConfigureServices(services, System.Windows.Threading.Dispatcher.CurrentDispatcher);
+        services.AddSingleton<IDatabaseService>(database);
+        using var provider = services.BuildServiceProvider(new ServiceProviderOptions { ValidateOnBuild = true, ValidateScopes = true });
+        var actions = provider.GetRequiredService<IRepository<OrbitAction>>();
+        var snippets = provider.GetRequiredService<ISnippetRepository>();
+        var menus = provider.GetRequiredService<IRepository<RadialMenu>>();
+        var catalog = provider.GetRequiredService<ActionCatalog>();
+        var category = new SnippetCategory { Name = "Fixture category" };
+        await provider.GetRequiredService<ISnippetCategoryRepository>().InsertAsync(category);
+        var snippet = new Snippet { Title = "Protected fixture", Content = "encrypted-fixture",
+            CategoryId = category.Id, IsProtected = true };
+        await snippets.InsertAsync(snippet);
+        var menu = new RadialMenu { Name = "Parent" };
+        await menus.InsertAsync(menu);
+        var other = new RadialMenu { Name = "Submenu", IsDefault = false };
+        await menus.InsertAsync(other);
+        await actions.InsertAsync(new OrbitAction { Name = "Disabled", IsEnabled = false });
+        await actions.InsertAsync(new OrbitAction { Name = "Unsupported", Type = ActionType.ExecuteWorkflow });
+
+        var options = await catalog.LoadAsync(menu.Id);
+        Assert.Contains(options, option => option.Kind == AssignmentKind.Snippet && option.Id == snippet.Id);
+        Assert.Contains(options, option => option.Kind == AssignmentKind.Submenu && option.Id == other.Id);
+        Assert.DoesNotContain(options, option => option.Id == menu.Id || option.Name is "Disabled" or "Unsupported");
+        Assert.DoesNotContain(await catalog.LoadAsync(), option => option.Kind == AssignmentKind.Submenu);
+        var choice = Assert.Single(options, option => option.Kind == AssignmentKind.Snippet && option.Id == snippet.Id);
+        var reference = await catalog.MaterializeAsync(choice);
+        Assert.Equal(snippet.Id, reference!.Target);
+        Assert.Equal(reference.Id, (await catalog.MaterializeAsync(choice))!.Id);
+        Assert.False(await snippets.DeleteAsync(snippet.Id));
+    });
+
+    [Fact]
+    public Task FolderChoiceCreatesAReusableActionForTheSavedMenu() => InDatabase(async database =>
+    {
+        var actions = new ActionRepository(database);
+        var menus = new RadialMenuRepository(database);
+        var catalog = new ActionCatalog(actions, null!, null!, menus, null!);
+        var folder = ActionCatalog.CreateFolderAction(AppContext.BaseDirectory);
+        var choice = new ActionAssignment(folder.Target, folder.Name, AssignmentKind.Folder,
+            folder.CategoryName, folder.IconGlyph, "");
+        var action = Assert.IsType<OrbitAction>(await catalog.MaterializeAsync(choice));
+        Assert.Equal(ActionType.OpenFolder, action.Type);
+        Assert.Equal(folder.Target, action.Target);
+        Assert.Equal(action.Id, (await catalog.MaterializeAsync(choice))!.Id);
+        Assert.Null(await catalog.MaterializeAsync(choice with { Id = Path.Combine(folder.Target, Guid.NewGuid().ToString("N")) }));
+
+        var menu = new RadialMenu();
+        menu.Sectors.Add(new RadialSector { MenuId = menu.Id, ActionId = action.Id });
+        Assert.True(await menus.InsertAsync(menu));
+        var reloaded = Assert.IsType<RadialMenu>(await menus.GetByIdAsync(menu.Id));
+        Assert.Equal(action.Id, Assert.Single(reloaded.Sectors).ActionId);
+        Assert.Empty(await new ApplicationHistory(database).ReadDialPinsAsync());
+    });
+
+    private static Task InDatabase(Func<DatabaseService, Task> test) => RadialLifecycleTests.OnStaAsync(async () =>
+    {
+        var path = Path.Combine(Path.GetTempPath(), $"Orbit-assignment-{Guid.NewGuid():N}.db");
+        var database = new DatabaseService(NullLogger<DatabaseService>.Instance, path);
+        try
+        {
+            await database.InitializeAsync();
+            await test(database);
+        }
+        finally
+        {
+            using var connection = new SqliteConnection(database.GetConnectionString());
+            SqliteConnection.ClearPool(connection);
+            File.Delete(path);
+        }
+    });
+
+    private sealed class RecordingExecutor : IActionExecutor
+    {
+        public List<string> Targets { get; } = [];
+        public ActionType SupportedType => ActionType.ShowNotification;
+        public Task<ActionResult> ExecuteAsync(OrbitAction action, CancellationToken ct = default)
+        {
+            Targets.Add(action.Target);
+            return Task.FromResult(ActionResult.Ok());
+        }
+    }
+}

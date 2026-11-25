@@ -1,0 +1,115 @@
+<UserControl x:Class="Orbit.App.Views.WorkflowsView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <Grid>
+        <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="2*" />
+            <ColumnDefinition Width="3*" />
+        </Grid.ColumnDefinitions>
+
+        <Border Style="{StaticResource CardStyle}" Margin="0,0,16,0" IsEnabled="{Binding CanEdit}">
+            <DockPanel>
+                <TextBlock DockPanel.Dock="Top" Text="Workflows" FontSize="16" FontWeight="Medium"
+                           Foreground="{StaticResource TextPrimaryBrush}" Margin="0,0,0,12" />
+                <WrapPanel DockPanel.Dock="Bottom" Margin="0,12,0,0">
+                    <Button Content="New" AutomationProperties.AutomationId="Orbit.Workflow.New" Command="{Binding CreateWorkflowCommand}" Style="{StaticResource AccentButton}" Margin="0,0,8,4" />
+                    <Button Content="Duplicate" Command="{Binding DuplicateWorkflowCommand}" Style="{StaticResource SubtleButton}" Margin="0,0,8,4" />
+                    <Button Content="Delete" Click="DeleteWorkflow_Click" Style="{StaticResource SubtleButton}" Margin="0,0,0,4" />
+                </WrapPanel>
+                <ListView ItemsSource="{Binding Workflows}" SelectedItem="{Binding SelectedWorkflow}"
+                          Background="Transparent" BorderThickness="0" AutomationProperties.Name="Saved workflows">
+                    <ListView.ItemTemplate>
+                        <DataTemplate>
+                            <StackPanel Margin="4,6">
+                                <TextBlock Text="{Binding Name}" FontWeight="Medium" Foreground="{StaticResource TextPrimaryBrush}" />
+                                <TextBlock Text="{Binding Description}" TextWrapping="Wrap" Foreground="{StaticResource TextSecondaryBrush}" />
+                            </StackPanel>
+                        </DataTemplate>
+                    </ListView.ItemTemplate>
+                </ListView>
+            </DockPanel>
+        </Border>
+
+        <Border Grid.Column="1" Style="{StaticResource CardStyle}">
+            <ScrollViewer VerticalScrollBarVisibility="Auto">
+                <StackPanel>
+                    <TextBlock Text="{Binding ExecutionStatus}" AutomationProperties.AutomationId="Orbit.Workflow.Status" TextWrapping="Wrap" Foreground="{StaticResource TextSecondaryBrush}" Margin="0,0,0,8" />
+                    <StackPanel Visibility="{Binding Draft, Converter={StaticResource BoolToVisibilityConverter}}">
+                        <WrapPanel Margin="0,0,0,12">
+                            <Button Content="Run saved workflow" AutomationProperties.AutomationId="Orbit.Workflow.Run" Command="{Binding ExecuteWorkflowCommand}" CommandParameter="{Binding SelectedWorkflow}"
+                                    Style="{StaticResource AccentButton}" Margin="0,0,8,4" />
+                            <Button Content="Cancel run" Command="{Binding ExecuteWorkflowCancelCommand}" Style="{StaticResource SubtleButton}" Margin="0,0,0,4" />
+                        </WrapPanel>
+                        <ItemsControl ItemsSource="{Binding Results}">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <StackPanel Margin="0,0,0,8">
+                                        <TextBlock Text="{Binding StepName}" FontWeight="Medium" Foreground="{StaticResource TextPrimaryBrush}" />
+                                        <TextBlock Text="{Binding ErrorMessage}" TextWrapping="Wrap" Foreground="{StaticResource ErrorBrush}" />
+                                    </StackPanel>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                        <StackPanel IsEnabled="{Binding CanEdit}">
+                            <TextBlock Text="Workflow name" Foreground="{StaticResource TextPrimaryBrush}" />
+                            <TextBox Text="{Binding Draft.Name, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource OrbitTextBox}" Margin="0,4,0,12" />
+                            <TextBlock Text="Description" Foreground="{StaticResource TextPrimaryBrush}" />
+                            <TextBox Text="{Binding Draft.Description, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource OrbitTextBox}" Margin="0,4,0,12" />
+                            <CheckBox Content="Enabled" IsChecked="{Binding Draft.IsEnabled}" Foreground="{StaticResource TextPrimaryBrush}" Margin="0,0,0,12" />
+                            <TextBlock Text="Steps" FontWeight="Medium" Foreground="{StaticResource TextPrimaryBrush}" Margin="0,0,0,4" />
+                            <ListView ItemsSource="{Binding SelectedSteps}" SelectedItem="{Binding SelectedStep}"
+                                      Background="Transparent" BorderThickness="0" MaxHeight="150" AutomationProperties.Name="Workflow steps">
+                                <ListView.ItemTemplate>
+                                    <DataTemplate>
+                                        <StackPanel Orientation="Horizontal" Margin="4,4">
+                                            <TextBlock Text="{Binding Name}" Foreground="{StaticResource TextPrimaryBrush}" />
+                                            <TextBlock Text="{Binding ActionType}" Foreground="{StaticResource TextMutedBrush}" Margin="10,0,0,0" />
+                                        </StackPanel>
+                                    </DataTemplate>
+                                </ListView.ItemTemplate>
+                            </ListView>
+                            <WrapPanel Margin="0,8,0,12">
+                                <Button Content="Add step" AutomationProperties.AutomationId="Orbit.Workflow.AddStep" Command="{Binding AddStepCommand}" Style="{StaticResource SubtleButton}" Margin="0,0,8,4" />
+                                <Button Content="Remove step" Command="{Binding RemoveStepCommand}" Style="{StaticResource SubtleButton}" Margin="0,0,8,4" />
+                                <Button Content="Move up" Command="{Binding MoveStepUpCommand}" Style="{StaticResource SubtleButton}" Margin="0,0,8,4" />
+                                <Button Content="Move down" Command="{Binding MoveStepDownCommand}" Style="{StaticResource SubtleButton}" Margin="0,0,0,4" />
+                            </WrapPanel>
+                            <StackPanel Visibility="{Binding SelectedStep, Converter={StaticResource BoolToVisibilityConverter}}">
+                                <TextBlock Text="Step name" Foreground="{StaticResource TextPrimaryBrush}" />
+                                <TextBox Text="{Binding SelectedStep.Name, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource OrbitTextBox}" Margin="0,4,0,12" />
+                                <TextBlock Text="{Binding StepAssignment}" Foreground="{StaticResource TextSecondaryBrush}" />
+                                <WrapPanel Margin="0,0,0,8">
+                                    <Button Content="Choose saved action" Click="ChooseAction_Click" Style="{StaticResource SubtleButton}" Margin="0,0,8,0" />
+                                    <Button Content="Use step parameters" Click="ClearAction_Click" Style="{StaticResource SubtleButton}" />
+                                </WrapPanel>
+                                <StackPanel Visibility="{Binding UsesStepParameters, Converter={StaticResource BoolToVisibilityConverter}}">
+                                <TextBlock Text="Step type" Foreground="{StaticResource TextPrimaryBrush}" />
+                                <ComboBox ItemsSource="{Binding ActionTypes}" SelectedItem="{Binding StepType}" DisplayMemberPath="Label"
+                                          AutomationProperties.Name="Workflow step type" Margin="0,4,0,12" />
+                                <StackPanel Visibility="{Binding ShowsTextTarget, Converter={StaticResource BoolToVisibilityConverter}}">
+                                    <TextBlock Text="{Binding StepType.TargetLabel}" Foreground="{StaticResource TextPrimaryBrush}" />
+                                    <TextBox Text="{Binding SelectedStep.Target, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource OrbitTextBox}" Margin="0,4,0,12" />
+                                </StackPanel>
+                                <StackPanel Visibility="{Binding ShowsSnippetTarget, Converter={StaticResource BoolToVisibilityConverter}}">
+                                    <TextBlock Text="Saved snippet" Foreground="{StaticResource TextPrimaryBrush}" />
+                                    <ComboBox ItemsSource="{Binding AvailableSnippets}" DisplayMemberPath="Title" SelectedValuePath="Id"
+                                              SelectedValue="{Binding SelectedStep.Target}" AutomationProperties.Name="Step snippet" Margin="0,4,0,12" />
+                                </StackPanel>
+                                <StackPanel Visibility="{Binding StepType.ArgumentsLabel, Converter={StaticResource BoolToVisibilityConverter}}">
+                                    <TextBlock Text="{Binding StepType.ArgumentsLabel}" Foreground="{StaticResource TextPrimaryBrush}" />
+                                    <TextBox Text="{Binding SelectedStep.Arguments, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource OrbitTextBox}" Margin="0,4,0,12" />
+                                </StackPanel>
+                                </StackPanel>
+                                <TextBlock Text="Delay after step (ms)" Foreground="{StaticResource TextPrimaryBrush}" />
+                                <TextBox Text="{Binding SelectedStep.DelayAfterMs, UpdateSourceTrigger=LostFocus}" Style="{StaticResource OrbitTextBox}" Margin="0,4,0,12" />
+                                <CheckBox Content="Step enabled" IsChecked="{Binding SelectedStep.IsEnabled}" Foreground="{StaticResource TextPrimaryBrush}" Margin="0,0,0,8" />
+                                <CheckBox Content="Continue on error" IsChecked="{Binding SelectedStep.ContinueOnError}" Foreground="{StaticResource TextPrimaryBrush}" Margin="0,0,0,12" />
+                            </StackPanel>
+                            <Button Content="Save workflow" AutomationProperties.AutomationId="Orbit.Workflow.Save" Command="{Binding SaveWorkflowCommand}" Style="{StaticResource AccentButton}" HorizontalAlignment="Left" />
+                        </StackPanel>
+                    </StackPanel>
+                </StackPanel>
+            </ScrollViewer>
+        </Border>
+    </Grid>
+</UserControl>

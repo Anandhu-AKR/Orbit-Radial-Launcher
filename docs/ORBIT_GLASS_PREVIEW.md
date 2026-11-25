@@ -1,0 +1,78 @@
+# Orbit Glass preview
+
+## Main menu access and pointer feedback
+
+In preview 7, click **MAIN MENU** in the contextual dial's center or press **Tab** to show the regular menu for the original application. Click **CONTEXT MENU** or press **Tab** to return while the captured selection is current. The same window stays open. The shortcut continues to respect the shared or dedicated context setting.
+
+Enabled sectors show a brighter highlight, a hand pointer and their full label on hover. Moving onto an unavailable sector clears the previous highlight. The main menu keeps its saved sectors and application rules.
+
+Debug and Release each passed 98 tests. The published Windows sandbox used a selected Explorer file to verify that moving the real pointer updates the highlighted action on both menus, unavailable sectors clear the highlight, Tab opens the regular menu, and clicking the hub returns to contextual actions in the same window.
+
+## Contextual dial settings
+
+Preview 6 adds **Record** beside the App Switcher shortcut. In **Settings → Context-Aware Action Engine**, record an optional dedicated contextual shortcut and use **Edit contextual actions** to show, hide or reorder the built-in items within each selection category. Click **Apply settings** to use the changes. Leave the dedicated shortcut blank to let the main shortcut adapt to a supported selection. With a dedicated shortcut configured, the main shortcut opens the regular dial.
+
+Run **Launch Orbit Context.cmd** from the existing Current folder after exiting the older normal instance. The launcher keeps the preview's extracted files on the build drive.
+
+Debug and Release each passed 97 tests. The Windows sandbox recorded and registered the App Switcher and contextual shortcuts, hid Copy File Paths from a real File Explorer selection, and opened the regular dial with its existing shortcut against that same selection. The Explorer test used a 1,800 ms capture timeout after the 350 ms default timed out on this machine.
+
+## Folder and drive actions on the main dial
+
+In preview 5, right-click a main dial sector, choose **Assign folder or drive…**, select the location, and click **Save Menu**. Clicking **Add action** on an empty sector also opens the action picker, where **Add folder or drive…** assigns a location. In the dashboard, **Radial Menu** exposes the same folder picker for the selected sector. Click the saved sector to open File Explorer. These actions use the selected menu's regular sector assignments.
+
+The x64 preview is `B:\CUSTOM TOOLS\Orbit builds\Current\Orbit.App.exe`.
+
+Debug and Release each passed 96 tests. The published Windows sandbox assigned a folder through the main dial's right-click menu, assigned a drive through the action picker, saved both sectors, and opened the saved folder sector in File Explorer.
+
+## Folder and drive pins
+
+In preview 4, open **Applications → All Apps → Pin folder or drive…**. Choose a folder or select a drive root under **This PC**. The location is added to **Pinned to dial** and opens in File Explorer from the Applications outer ring. Apps and locations share eight slots. Select an existing pin and choose **Unpin from dial** to free a slot.
+
+The x64 preview is \`B:\CUSTOM TOOLS\Orbit builds\Current\Orbit-air-preview-4.exe\`. Exit any older normal instance through the tray before launching the new preview with your usual profile. The source checkpoint is \`B:\CUSTOM TOOLS\Orbit backups\orbit-before-location-pins-20261125-112657.zip\`.
+
+Debug and Release each passed 95 tests. Windows UI Automation used the native picker to pin an isolated test folder and a drive root, verified both outer-ring slots, and opened the test folder in File Explorer.
+
+## Pinned applications and persistent media controls
+
+Preview `1.3.0-air.preview.3` is the Windows x64 executable `B:\CUSTOM TOOLS\Orbit builds\Current\Orbit-air-preview-3.exe`. It sits beside the previous executable in the existing Current folder. Exit the previous Orbit instance from the tray before opening the preview with your normal profile. Use `--sandbox` to try it with isolated data.
+
+- Open **Applications → All Apps**, select an application and choose **Pin to dial**. Use the **Pinned to dial** filter to browse or remove pins. Return to the Applications submenu to launch from the outer ring. The **Pin apps** sector opens the same picker when space is available. The ring shows up to eight apps and uses the existing favourites. Pins apply to application submenus without writing generated sectors into saved menus.
+- Volume and Microphone open alongside the dial. Closing the controller returns to the same dial. Volume up, Volume down and Mute in Media remain in the dial. The controller closes when its dial is dismissed.
+- Use **Settings → Open the dial → Record → Apply settings** to change the global shortcut. Orbit reports native registration conflicts by the shortcut that Windows could not register.
+- Fresh profiles use 78% glass opacity. Saved opacity settings get a clearer gradient while 100% stays opaque. Frosted glass is simulated by WPF. The dial and dashboard use bundled Inter Display. Quick Text adds a searchable glass picker with distinct Copy and Paste labels and concealed protected previews.
+
+Debug and Release each passed 94 tests. The Windows UI Automation run pinned packaged Notepad, launched it from an outer sector, opened Volume from the main dial and the Media submenu, saved a synthetic protected snippet, verified its masked preview and search, and changed the native activation shortcut without restarting. Volume writes, player transport and a mixed-DPI setup were outside this run. Direct Media commands use the shared executor and have STA coverage with a fake executor. The sandbox run did not change the active Orbit instance or its profile.
+
+The source checkpoint is `B:\CUSTOM TOOLS\Orbit backups\orbit-before-pinned-dial-20261125-095513.zip`.
+
+## Air dial refinement
+
+The previous preview `1.3.0-air.preview.2` used a lighter translucent top tint, glass edges and backed Satoshi labels. The default opacity is 85% for fresh profiles. The material gradient also applies to saved opacity settings, and 100% remains opaque. Publishing reuses `B:\CUSTOM TOOLS\Orbit builds\Current`.
+
+Debug built cleanly and all 89 Release tests passed. The focused WPF test also verified that the label resolves to the bundled Satoshi font. The published Windows sandbox opened the dial, displayed labels and dismissed it. The captured dial is `B:\CUSTOM TOOLS\Orbit builds\Current\radial.png`.
+
+## Using the preview
+
+Run `scripts/Launch-Orbit.ps1` for a sandbox. Use `-Normal` when a normal instance is no longer running and you want to open the existing profile. Existing menus keep their assignments. To add the Glass starter to an existing profile, open Radial Menu and choose **Restore starter menu**. Orbit creates a new profile default and keeps the older menus.
+
+The fresh starter opens Applications, Volume, Brightness, Quick Text, Windows, Media, Tools and Orbit Settings. Applications, Windows, Media and Tools contain saved submenus. The Applications submenu links to All Apps, running windows, Notepad and Calculator. The Media submenu contains verified audio controls and Windows Settings. Player transport is future work.
+
+**Get started** opens an optional dashboard panel with direct paths to activation and appearance, the application library and volume control. Use the existing radial editor to change a sector. Right-click a saved floating sector to choose replacement or open its editor. Click **Add action** on an empty sector to open its assignment path. Selecting a replacement updates the draft. Select **Save Menu** to commit the complete assignment transaction. **Lock floating menus** disables floating edit entry points.
+
+Mouse activation defaults to Off. Opt in to a roughly 400 ms hold on the middle, back or forward button. The gesture observes the hardware button state without blocking its normal events. Some applications may react to a held button before the dial appears. Optional release-to-execute uses the pointer position in the active mouse-opened dial. Keyboard and mouse activation share the existing kill switch.
+
+## Implementation
+
+- The existing WPF radial control renders translucent gradients, rounded segmented edges and an illuminated hub. Hit tests use the same rounded geometry as the drawn sectors. The existing monitor placement and overlay coordinator remain in use. Selected shortcuts and pointer controls do not change the display configuration until saved.
+- Settings exposes six appearance choices and controls for opacity, spacing, icon size, hub size, labels, shadow and animation duration. The dial obeys Windows high contrast and animation policies. The materials are simulated glass on the transparent WPF surface. Native desktop blur and a blur-intensity control remain open.
+- Volume and Microphone use Core Audio endpoints. The controller lists active devices by name, can adjust the chosen endpoint and keeps reading state while open. Changing the selected controller device changes which endpoint Orbit adjusts. The Windows default audio route and per-application mixer are separate remaining work. [Core Audio API](https://learn.microsoft.com/en-us/windows/win32/api/endpointvolume/nn-endpointvolume-iaudioendpointvolume)
+- Brightness discovers active internal-display WMI providers and DDC/CI-capable external monitors. Each adjustment runs off the UI thread. UI requests are coalesced, then the controller reads the percentage back. An unsupported display gets a capability explanation and disabled adjustment controls. [Internal display WMI](https://learn.microsoft.com/en-us/windows/win32/wmicoreprov/wmimonitorbrightnessmethods) · [DDC/CI brightness](https://learn.microsoft.com/en-us/windows/win32/api/highlevelmonitorconfigurationapi/nf-highlevelmonitorconfigurationapi-getmonitorbrightness)
+- All Applications combines per-user and shared Start Menu shortcuts with packaged Windows apps, uses Shell icons and supports portable executable browsing. The picker offers running-window activation and locally saved favourites and recent launches. The radial and shortcut assignment editors discover the same catalog. [Windows application identifiers](https://learn.microsoft.com/en-us/windows/configuration/store/find-aumid)
+
+## Scope still open
+
+Native backdrop blur, fully live dashboard theming, direct-edit commands for duplicating and moving a sector, configurable application groups and radial collection paging remain open. Audio route changes, per-app mixing, media transport, window snapping and monitor movement also remain open. No new sleep, restart or shutdown buttons are exposed. The full existing-feature audit and physical mixed-DPI coverage still need work.
+
+## Rollback
+
+The source-only backup is `B:\CUSTOM TOOLS\Orbit backups\Glass-20261124-202010-955` with 212 checksum-verified files. Live databases and personal snippets were excluded. The previous configuration preview remains in its original versioned publish folder.

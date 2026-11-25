@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <RootNamespace>Orbit.Radial</RootNamespace>
+    <UseWPF>true</UseWPF>
+  </PropertyGroup>
+  <ItemGroup>
+    <Resource Include="Fonts\Satoshi-*.otf" />
+    <Resource Include="Fonts\Satoshi-*.ttf" />
+    <Resource Include="Fonts\LICENSE-Satoshi.txt" />
+    <Resource Include="Fonts\InterDisplay-*.ttf" />
+    <Resource Include="Fonts\OFL-Inter.txt" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\Orbit.Core\Orbit.Core.csproj" />
+    <ProjectReference Include="..\Orbit.Windows\Orbit.Windows.csproj" />
+  </ItemGroup>
+</Project>

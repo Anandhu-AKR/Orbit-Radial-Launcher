@@ -1,0 +1,242 @@
+<UserControl x:Class="Orbit.App.Views.SettingsView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <Border Style="{StaticResource CardStyle}">
+        <ScrollViewer VerticalScrollBarVisibility="Auto">
+            <StackPanel>
+                <TextBlock Text="Application Settings" FontSize="16" FontWeight="Medium"
+                           Foreground="{StaticResource TextPrimaryBrush}" Margin="0,0,0,20" />
+
+                <CheckBox Content="Minimize to system tray on window close"
+                          IsChecked="{Binding Settings.MinimizeToTray}"
+                          Foreground="{StaticResource TextPrimaryBrush}" Margin="0,0,0,12" />
+
+                <CheckBox Content="Start Orbit minimized to system tray"
+                          IsChecked="{Binding Settings.StartMinimized}"
+                          Foreground="{StaticResource TextPrimaryBrush}" Margin="0,0,0,12" />
+
+                <CheckBox Content="Animate radial opening"
+                          IsChecked="{Binding Settings.AnimationsEnabled}"
+                          Foreground="{StaticResource TextPrimaryBrush}" Margin="0,0,0,12" />
+
+                <TextBlock Text="Open the dial" FontSize="15" FontWeight="SemiBold"
+                           Foreground="{StaticResource TextSecondaryBrush}" Margin="0,0,0,4" />
+                <WrapPanel Margin="0,0,0,12">
+                    <TextBox x:Name="RadialKey" AutomationProperties.Name="Dial opening shortcut" AutomationProperties.AutomationId="Orbit.Settings.RadialShortcut" Style="{StaticResource OrbitTextBox}" Text="{Binding Settings.RadialActivationKey, UpdateSourceTrigger=PropertyChanged}" Width="214"/>
+                    <Button Content="Record" Tag="{Binding ElementName=RadialKey}" Click="Record_Click" Style="{StaticResource SubtleButton}" Margin="8,0,0,0"/>
+                    <Button Content="Use Alt+Space" Click="AltSpace_Click" Style="{StaticResource SubtleButton}" Margin="8,0,0,0"/>
+                    <Button Content="Apply settings" Command="{Binding SaveSettingsCommand}" Style="{StaticResource AccentButton}"
+                            AutomationProperties.AutomationId="Orbit.Settings.ApplyDial" Margin="8,0,0,0"/>
+                </WrapPanel>
+                <TextBlock Text="{Binding SaveStatus}" AutomationProperties.LiveSetting="Polite" TextWrapping="Wrap"
+                           Foreground="{StaticResource TextPrimaryBrush}"/>
+                <TextBlock Text="Using Alt+Space can replace the Windows window menu while Orbit is active. If registration fails, Orbit tries Ctrl+Alt+Space."
+                           Foreground="{StaticResource TextMutedBrush}" TextWrapping="Wrap" Margin="0,0,0,10"/>
+
+                <TextBlock Text="Global Quick Text Picker Shortcut:" FontSize="13"
+                           Foreground="{StaticResource TextSecondaryBrush}" Margin="0,0,0,4" />
+                <WrapPanel Margin="0,0,0,12">
+                    <TextBox x:Name="QuickKey" Style="{StaticResource OrbitTextBox}" Text="{Binding Settings.QuickTextPickerKey, UpdateSourceTrigger=PropertyChanged}" Width="214"/>
+                    <Button Content="Record" Tag="{Binding ElementName=QuickKey}" Click="Record_Click" Style="{StaticResource SubtleButton}" Margin="8,0,0,0"/>
+                </WrapPanel>
+
+                <TextBlock Text="Global App Switcher shortcut" Foreground="{StaticResource TextSecondaryBrush}" Margin="0,0,0,4" />
+                <WrapPanel Margin="0,0,0,12">
+                    <TextBox x:Name="SwitcherKey" Style="{StaticResource OrbitTextBox}"
+                             Text="{Binding Settings.WindowSwitcherActivationKey, UpdateSourceTrigger=PropertyChanged}"
+                             AutomationProperties.Name="App Switcher shortcut" Width="214"/>
+                    <Button Content="Record" Tag="{Binding ElementName=SwitcherKey}" Click="Record_Click"
+                            AutomationProperties.AutomationId="Orbit.Settings.RecordSwitcher"
+                            Style="{StaticResource SubtleButton}" Margin="8,0,0,0"/>
+                </WrapPanel>
+                <TextBlock Text="App Switcher excluded process names, separated by semicolons"
+                           Foreground="{StaticResource TextSecondaryBrush}" Margin="0,0,0,4" />
+                <TextBox Style="{StaticResource OrbitTextBox}" Text="{Binding Settings.ExcludedSwitcherProcesses}"
+                         AutomationProperties.Name="App Switcher excluded processes" Margin="0,0,0,16" />
+
+                <Expander Header="Mouse activation and direct shortcuts" Foreground="{StaticResource TextPrimaryBrush}" Margin="0,0,0,14">
+                    <StackPanel Margin="0,7">
+                        <CheckBox Content="Press the radial shortcut again to close" IsChecked="{Binding Settings.Glass.ToggleRadial}"
+                                  Foreground="{StaticResource TextPrimaryBrush}" Margin="0,0,0,8"/>
+                        <TextBlock Text="Mouse activation (optional)"/>
+                        <ComboBox ItemsSource="{Binding MouseGestures}" SelectedItem="{Binding Settings.Glass.MouseActivation}"
+                                  Width="214" HorizontalAlignment="Left" Margin="0,4,0,7" AutomationProperties.Name="Mouse activation"/>
+                        <CheckBox Content="Release the mouse button to execute the pointed sector"
+                                  IsChecked="{Binding Settings.Glass.ReleaseToExecute}" Foreground="{StaticResource TextPrimaryBrush}" Margin="0,0,0,5"/>
+                        <TextBlock Text="Orbit observes these buttons without blocking their original events."
+                                   Foreground="{StaticResource TextMutedBrush}" Margin="0,0,0,8" TextWrapping="Wrap"/>
+                        <TextBlock Text="Leave an optional shortcut blank to disable it." Margin="0,0,0,6"/>
+                        <TextBlock Text="Volume (for example Alt+V)"/>
+                        <WrapPanel Margin="0,3,0,6">
+                            <TextBox x:Name="VolumeKey" Width="214" Text="{Binding Settings.Glass.VolumeKey, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource OrbitTextBox}"/>
+                            <Button Content="Record" Tag="{Binding ElementName=VolumeKey}" Click="Record_Click" Style="{StaticResource SubtleButton}" Margin="8,0,0,0"/>
+                        </WrapPanel>
+                        <TextBlock Text="Brightness (for example Alt+B)"/>
+                        <WrapPanel Margin="0,3,0,6">
+                            <TextBox x:Name="BrightnessKey" Width="214" Text="{Binding Settings.Glass.BrightnessKey, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource OrbitTextBox}"/>
+                            <Button Content="Record" Tag="{Binding ElementName=BrightnessKey}" Click="Record_Click" Style="{StaticResource SubtleButton}" Margin="8,0,0,0"/>
+                        </WrapPanel>
+                        <TextBlock Text="All Applications (for example Alt+A)"/>
+                        <WrapPanel Margin="0,3,0,6">
+                            <TextBox x:Name="ApplicationsKey" Width="214" Text="{Binding Settings.Glass.ApplicationsKey, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource OrbitTextBox}"/>
+                            <Button Content="Record" Tag="{Binding ElementName=ApplicationsKey}" Click="Record_Click" Style="{StaticResource SubtleButton}" Margin="8,0,0,0"/>
+                        </WrapPanel>
+                        <TextBlock Text="Volume increment (%)"/>
+                        <ComboBox Width="90" HorizontalAlignment="Left" ItemsSource="{Binding AdjustmentSteps}"
+                                  SelectedItem="{Binding Settings.Glass.VolumeStep}" Margin="0,4,0,8"/>
+                        <TextBlock Text="Brightness increment (%)"/>
+                        <ComboBox Width="90" HorizontalAlignment="Left" ItemsSource="{Binding AdjustmentSteps}"
+                                  SelectedItem="{Binding Settings.Glass.BrightnessStep}" Margin="0,4,0,8"/>
+                    </StackPanel>
+                </Expander>
+                <TextBlock Text="Dial appearance" FontSize="19" FontWeight="Medium" Foreground="{StaticResource TextPrimaryBrush}" Margin="0,4,0,8"/>
+                <ComboBox ItemsSource="{Binding AppearancePresets}" SelectedItem="{Binding Settings.Glass.Appearance}"
+                          Width="214" HorizontalAlignment="Left" Margin="0,0,0,9" AutomationProperties.Name="Dial appearance"/>
+                <CheckBox Content="Lock floating menus against editing" IsChecked="{Binding Settings.Glass.LockMenus}"
+                          Foreground="{StaticResource TextPrimaryBrush}" Margin="0,0,0,8"/>
+                <Expander Header="Advanced appearance" Foreground="{StaticResource TextPrimaryBrush}" Margin="0,0,0,14">
+                    <StackPanel Margin="0,8">
+                        <TextBlock Text="Glass opacity"/>
+                        <Slider Width="214" HorizontalAlignment="Left" Minimum="70" Maximum="100" TickFrequency="1"
+                                IsSnapToTickEnabled="True" Value="{Binding Settings.Glass.Opacity}" AutomationProperties.Name="Glass opacity"/>
+                        <TextBlock Text="Sector spacing"/>
+                        <Slider Width="214" HorizontalAlignment="Left" Minimum="0" Maximum="10" TickFrequency="1"
+                                IsSnapToTickEnabled="True" Value="{Binding Settings.Glass.Spacing}" AutomationProperties.Name="Sector spacing"/>
+                        <TextBlock Text="Icon size"/>
+                        <Slider Width="214" HorizontalAlignment="Left" Minimum="14" Maximum="27" TickFrequency="1"
+                                IsSnapToTickEnabled="True" Value="{Binding Settings.Glass.IconSize}" AutomationProperties.Name="Icon size"/>
+                        <TextBlock Text="Centre hub size"/>
+                        <Slider Width="214" HorizontalAlignment="Left" Minimum="64" Maximum="96" TickFrequency="1"
+                                IsSnapToTickEnabled="True" Value="{Binding Settings.Glass.HubSize}"/>
+                        <TextBlock Text="Animation duration (ms)"/>
+                        <Slider Width="214" HorizontalAlignment="Left" Minimum="80" Maximum="260" TickFrequency="5"
+                                IsSnapToTickEnabled="True" Value="{Binding Settings.Glass.AnimationMs}"/>
+                        <TextBlock Text="Shadow intensity"/>
+                        <Slider Width="214" HorizontalAlignment="Left" Minimum="0" Maximum="65" TickFrequency="1"
+                                IsSnapToTickEnabled="True" Value="{Binding Settings.Glass.Shadow}"/>
+                        <TextBlock Text="Accent color (#RRGGBB)" Margin="0,6,0,2"/>
+                        <TextBox Width="110" HorizontalAlignment="Left" Style="{StaticResource OrbitTextBox}"
+                                 Text="{Binding Settings.AccentColor, UpdateSourceTrigger=PropertyChanged}"/>
+                        <CheckBox Content="Show sector labels" IsChecked="{Binding Settings.Glass.ShowLabels}"
+                                  Foreground="{StaticResource TextPrimaryBrush}" Margin="0,7,0,0"/>
+                    </StackPanel>
+                </Expander>
+                <!-- Context-Aware Action Engine Section -->
+                <Border BorderBrush="{StaticResource BorderBrush}" BorderThickness="0,1,0,0" Margin="0,0,0,20" Padding="0,16,0,0">
+                    <StackPanel>
+                        <TextBlock Text="Context-Aware Action Engine" FontSize="16" FontWeight="Medium"
+                                   Foreground="{StaticResource TextPrimaryBrush}" Margin="0,0,0,8" />
+                        <TextBlock Text="Orbit dynamically generates contextual radial menus based on active selection (text, URL, files, folder) when activated."
+                                   FontSize="12" Foreground="{StaticResource TextMutedBrush}" TextWrapping="Wrap" Margin="0,0,0,16" />
+
+                        <CheckBox Content="Enable Context Awareness (Dynamic Radial Menu on selection)"
+                                  IsChecked="{Binding Settings.EnableContextAwareness}"
+                                  Foreground="{StaticResource TextPrimaryBrush}" Margin="0,0,0,10" />
+
+                        <TextBlock Text="Contextual dial shortcut" FontWeight="SemiBold" Margin="0,0,0,4"/>
+                        <WrapPanel Margin="0,0,0,5">
+                            <TextBox x:Name="ContextKey" Style="{StaticResource OrbitTextBox}" Width="214"
+                                     Text="{Binding Settings.Glass.ContextRadialKey, UpdateSourceTrigger=PropertyChanged}"
+                                     AutomationProperties.Name="Contextual dial shortcut"/>
+                            <Button Content="Record" Tag="{Binding ElementName=ContextKey}" Click="Record_Click"
+                                    AutomationProperties.AutomationId="Orbit.Settings.RecordContext"
+                                    Style="{StaticResource SubtleButton}" Margin="8,0,0,0"/>
+                        </WrapPanel>
+                        <TextBlock Text="Leave blank to use the main dial shortcut for selections. Set a shortcut to open the contextual dial separately."
+                                   Foreground="{StaticResource TextMutedBrush}" TextWrapping="Wrap" Margin="0,0,0,12"/>
+                        <Expander Header="Edit contextual actions" Margin="0,0,0,12">
+                            <StackPanel Margin="0,6,0,0">
+                                <TextBlock Text="Check the actions to show. Select a row to move it within its category."
+                                           TextWrapping="Wrap" Margin="0,0,0,6"/>
+                                <ListBox ItemsSource="{Binding ContextActions}" SelectedItem="{Binding SelectedContextAction}"
+                                         AutomationProperties.AutomationId="Orbit.Settings.ContextActions"
+                                         MaxHeight="240" VirtualizingPanel.IsVirtualizing="False" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+                                    <ListBox.ItemTemplate>
+                                        <DataTemplate>
+                                            <CheckBox IsChecked="{Binding IsShown, Mode=TwoWay}" AutomationProperties.Name="{Binding Name}" Padding="4">
+                                                <StackPanel Orientation="Horizontal">
+                                                    <TextBlock Text="{Binding Category}" MinWidth="104" Margin="0,0,8,0"/>
+                                                    <TextBlock Text="{Binding Name}"/>
+                                                </StackPanel>
+                                            </CheckBox>
+                                        </DataTemplate>
+                                    </ListBox.ItemTemplate>
+                                </ListBox>
+                                <WrapPanel Margin="0,8,0,0">
+                                    <Button Content="Move up" Command="{Binding MoveContextActionUpCommand}" Style="{StaticResource SubtleButton}"/>
+                                    <Button Content="Move down" Command="{Binding MoveContextActionDownCommand}"
+                                            Style="{StaticResource SubtleButton}" Margin="6,0,0,0"/>
+                                    <Button Content="Apply settings" Command="{Binding SaveSettingsCommand}"
+                                            AutomationProperties.AutomationId="Orbit.Settings.ApplyContext"
+                                            Style="{StaticResource AccentButton}" Margin="6,0,0,0"/>
+                                </WrapPanel>
+                            </StackPanel>
+                        </Expander>
+
+                        <CheckBox Content="Detect Selected Text (Windows UI Automation)"
+                                  IsChecked="{Binding Settings.EnableTextSelectionDetection}"
+                                  Foreground="{StaticResource TextPrimaryBrush}" Margin="20,0,0,10" />
+
+                        <CheckBox Content="Detect Selected URLs &amp; Links"
+                                  IsChecked="{Binding Settings.EnableUrlDetection}"
+                                  Foreground="{StaticResource TextPrimaryBrush}" Margin="20,0,0,10" />
+
+                        <CheckBox Content="Detect Selected Files &amp; Folders (File Explorer)"
+                                  IsChecked="{Binding Settings.EnableFileContext}"
+                                  Foreground="{StaticResource TextPrimaryBrush}" Margin="20,0,0,10" />
+
+                        <CheckBox Content="Fallback to Clipboard Content (Opt-in)"
+                                  IsChecked="{Binding Settings.EnableClipboardContext}"
+                                  Foreground="{StaticResource TextPrimaryBrush}" Margin="20,0,0,16" />
+
+                        <Grid Margin="0,0,0,12">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="220" />
+                                <ColumnDefinition Width="120" />
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Text="Capture Timeout (ms):" VerticalAlignment="Center" Foreground="{StaticResource TextSecondaryBrush}" />
+                            <TextBox Grid.Column="1" Style="{StaticResource OrbitTextBox}" Text="{Binding Settings.ContextCaptureTimeoutMs}" />
+                        </Grid>
+
+                        <Grid Margin="0,0,0,12">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="220" />
+                                <ColumnDefinition Width="120" />
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Text="Text Length Limit (chars):" VerticalAlignment="Center" Foreground="{StaticResource TextSecondaryBrush}" />
+                            <TextBox Grid.Column="1" Style="{StaticResource OrbitTextBox}" Text="{Binding Settings.ContextTextLengthLimit}" />
+                        </Grid>
+
+                        <TextBlock Text="Excluded Processes (semicolon-separated):" FontSize="13"
+                                   Foreground="{StaticResource TextSecondaryBrush}" Margin="0,4,0,4" />
+                        <TextBox Style="{StaticResource OrbitTextBox}" Text="{Binding Settings.ExcludedProcesses}" Margin="0,0,0,16" />
+
+                        <!-- Context Tester Card -->
+                        <Border Background="{StaticResource SurfaceBrush}" CornerRadius="6" Padding="12" Margin="0,0,0,16">
+                            <StackPanel>
+                                <TextBlock Text="Context Diagnostic Tool" FontWeight="Medium" Foreground="{StaticResource TextPrimaryBrush}" Margin="0,0,0,6" />
+                                <TextBlock Text="{Binding TestContextStatus}" FontSize="12" Foreground="{StaticResource TextSecondaryBrush}" TextWrapping="Wrap" Margin="0,0,0,10" />
+                                <Button Style="{StaticResource SubtleButton}" Content="How to test context"
+                                        Command="{Binding TestContextDetectionCommand}" HorizontalAlignment="Left" Padding="12,6" />
+                            </StackPanel>
+                        </Border>
+                    </StackPanel>
+                </Border>
+
+                <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
+                    <Button Style="{StaticResource AccentButton}" Content="Save Settings"
+                            Command="{Binding SaveSettingsCommand}" Margin="0,0,12,0" />
+                    <Button Style="{StaticResource SubtleButton}" Content="Backup Database"
+                            Command="{Binding BackupDatabaseCommand}" Background="{StaticResource SurfaceBrush}" Margin="0,0,12,0" />
+                    <Button Style="{StaticResource SubtleButton}" Content="Exit Orbit" Click="ExitOrbit_Click"
+                            AutomationProperties.AutomationId="Orbit.Exit" />
+                </StackPanel>
+                <TextBlock Text="{Binding SaveStatus}" TextWrapping="Wrap" Margin="0,8,0,0" Foreground="{StaticResource TextPrimaryBrush}" />
+                <Button Style="{StaticResource SubtleButton}" Content="Copy Error Details" Command="{Binding CopyErrorDetailsCommand}"
+                        HorizontalAlignment="Left" Margin="0,8,0,0" />
+                <TextBlock Text="{Binding AppBuild}" Margin="0,10,0,0" Foreground="{StaticResource TextSecondaryBrush}"
+                           AutomationProperties.AutomationId="Orbit.Build" />
+            </StackPanel>
+        </ScrollViewer>
+    </Border>
+</UserControl>

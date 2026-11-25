@@ -1,0 +1,98 @@
+<UserControl x:Class="Orbit.App.Views.OverviewView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <ScrollViewer VerticalScrollBarVisibility="Auto">
+        <StackPanel Margin="0,0,8,0">
+            <!-- Stat Cards Row -->
+            <UniformGrid Columns="4" Margin="0,0,0,24">
+                <Border Style="{StaticResource CardStyle}" Margin="0,0,12,0">
+                    <StackPanel>
+                        <TextBlock Text="SAVED SNIPPETS" FontSize="11" FontWeight="Medium"
+                                   Foreground="{StaticResource TextMutedBrush}" />
+                        <TextBlock Text="{Binding TotalSnippets}" FontSize="28" FontWeight="Bold"
+                                   Foreground="{StaticResource TextPrimaryBrush}" Margin="0,8,0,0" />
+                    </StackPanel>
+                </Border>
+                <Border Style="{StaticResource CardStyle}" Margin="0,0,12,0">
+                    <StackPanel>
+                        <TextBlock Text="ACTIVE SHORTCUTS" FontSize="11" FontWeight="Medium"
+                                   Foreground="{StaticResource TextMutedBrush}" />
+                        <TextBlock Text="{Binding TotalHotkeys}" FontSize="28" FontWeight="Bold"
+                                   Foreground="{StaticResource AccentBrush}" Margin="0,8,0,0" />
+                    </StackPanel>
+                </Border>
+                <Border Style="{StaticResource CardStyle}" Margin="0,0,12,0">
+                    <StackPanel>
+                        <TextBlock Text="WORKFLOWS" FontSize="11" FontWeight="Medium"
+                                   Foreground="{StaticResource TextMutedBrush}" />
+                        <TextBlock Text="{Binding TotalWorkflows}" FontSize="28" FontWeight="Bold"
+                                   Foreground="{StaticResource SuccessBrush}" Margin="0,8,0,0" />
+                    </StackPanel>
+                </Border>
+                <Border Style="{StaticResource CardStyle}">
+                    <StackPanel>
+                        <TextBlock Text="FAVORITES" FontSize="11" FontWeight="Medium"
+                                   Foreground="{StaticResource TextMutedBrush}" />
+                        <TextBlock Text="{Binding FavoriteSnippets}" FontSize="28" FontWeight="Bold"
+                                   Foreground="{StaticResource WarningBrush}" Margin="0,8,0,0" />
+                    </StackPanel>
+                </Border>
+            </UniformGrid>
+
+            <!-- Quick Launch Buttons -->
+            <Border Style="{StaticResource CardStyle}" Margin="0,0,0,24">
+                <StackPanel>
+                    <TextBlock Text="Quick Launcher Actions" FontSize="15" FontWeight="Medium"
+                               Foreground="{StaticResource TextPrimaryBrush}" Margin="0,0,0,12" />
+                    <WrapPanel>
+                        <Button Style="{StaticResource AccentButton}" Command="{Binding TriggerRadialMenuCommand}" Margin="0,0,12,8">
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock Text="&#xE713;" FontFamily="{StaticResource IconFont}" Margin="0,0,8,0" />
+                                <TextBlock Text="Launch Radial Overlay" />
+                            </StackPanel>
+                        </Button>
+                        <Button Style="{StaticResource SubtleButton}" Command="{Binding TriggerQuickTextPickerCommand}"
+                                Background="{StaticResource SurfaceBrush}" Margin="0,0,12,8">
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock Text="&#xE8C8;" FontFamily="{StaticResource IconFont}" Margin="0,0,8,0" />
+                                <TextBlock Text="Search Quick Text" />
+                            </StackPanel>
+                        </Button>
+                    </WrapPanel>
+                </StackPanel>
+            </Border>
+
+            <!-- Recent Activity Log -->
+            <Border Style="{StaticResource CardStyle}">
+                <StackPanel>
+                    <TextBlock Text="Recent System Activity" FontSize="15" FontWeight="Medium"
+                               Foreground="{StaticResource TextPrimaryBrush}" Margin="0,0,0,12" />
+                    <ItemsControl ItemsSource="{Binding RecentLogs}">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <Border Padding="0,8" BorderBrush="{StaticResource BorderBrush}" BorderThickness="0,0,0,1">
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+                                        <StackPanel Orientation="Horizontal">
+                                            <TextBlock Text="&#xE73E;" FontFamily="{StaticResource IconFont}"
+                                                       Foreground="{StaticResource SuccessBrush}" Margin="0,0,10,0" VerticalAlignment="Center" />
+                                            <StackPanel>
+                                                <TextBlock Text="{Binding ActionName}" FontWeight="Medium" Foreground="{StaticResource TextPrimaryBrush}" />
+                                                <TextBlock Text="{Binding ActionType}" FontSize="11" Foreground="{StaticResource TextMutedBrush}" />
+                                            </StackPanel>
+                                        </StackPanel>
+                                        <TextBlock Grid.Column="1" Text="{Binding ExecutedAt, StringFormat='HH:mm:ss'}"
+                                                   Foreground="{StaticResource TextSecondaryBrush}" VerticalAlignment="Center" />
+                                    </Grid>
+                                </Border>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </StackPanel>
+            </Border>
+        </StackPanel>
+    </ScrollViewer>
+</UserControl>

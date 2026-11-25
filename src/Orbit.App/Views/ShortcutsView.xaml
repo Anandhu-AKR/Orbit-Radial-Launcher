@@ -1,0 +1,47 @@
+<UserControl x:Class="Orbit.App.Views.ShortcutsView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <Grid>
+        <Grid.ColumnDefinitions><ColumnDefinition Width="2*" /><ColumnDefinition Width="3*" /></Grid.ColumnDefinitions>
+        <Border Style="{StaticResource CardStyle}" Margin="0,0,16,0">
+            <DockPanel>
+                <TextBox DockPanel.Dock="Top" Style="{StaticResource OrbitTextBox}" Text="{Binding SearchQuery, UpdateSourceTrigger=PropertyChanged}"
+                         AutomationProperties.Name="Search shortcuts" Margin="0,0,0,10" />
+                <Button DockPanel.Dock="Bottom" Content="New shortcut" Command="{Binding NewShortcutCommand}"
+                        Style="{StaticResource AccentButton}" HorizontalAlignment="Left" Margin="0,10,0,0" />
+                <ListView ItemsSource="{Binding Hotkeys}" SelectedItem="{Binding SelectedBinding}" Background="Transparent"
+                          AutomationProperties.Name="Saved shortcuts">
+                    <ListView.ItemTemplate><DataTemplate>
+                        <StackPanel Margin="4,6">
+                            <TextBlock Text="{Binding Name}" FontWeight="Medium" Foreground="{StaticResource TextPrimaryBrush}" />
+                            <TextBlock Text="{Binding DisplayString}" FontWeight="Medium" Foreground="{StaticResource TextSecondaryBrush}" />
+                        </StackPanel>
+                    </DataTemplate></ListView.ItemTemplate>
+                </ListView>
+            </DockPanel>
+        </Border>
+        <Border Grid.Column="1" Style="{StaticResource CardStyle}">
+            <ScrollViewer VerticalScrollBarVisibility="Auto"><StackPanel>
+                <TextBlock Text="Global shortcut" FontSize="16" FontWeight="Medium" Foreground="{StaticResource TextPrimaryBrush}" Margin="0,0,0,12" />
+                <TextBlock Text="Name" Foreground="{StaticResource TextPrimaryBrush}" />
+                <TextBox Style="{StaticResource OrbitTextBox}" Text="{Binding EditingName, UpdateSourceTrigger=PropertyChanged}" Margin="0,4,0,12" />
+                <TextBlock Text="Keys, for example Ctrl+Shift+F9" Foreground="{StaticResource TextPrimaryBrush}" />
+                <TextBox x:Name="TriggerKeys" Style="{StaticResource OrbitTextBox}" Text="{Binding Chord, UpdateSourceTrigger=PropertyChanged}" Margin="0,4,0,8" />
+                <Button Content="Record trigger keys" Click="RecordKeys_Click" Style="{StaticResource SubtleButton}"
+                        HorizontalAlignment="Left" Margin="0,0,0,12" />
+                <TextBlock Text="Target" Foreground="{StaticResource TextPrimaryBrush}" />
+                <ComboBox ItemsSource="{Binding Destinations}" SelectedItem="{Binding Destination}" DisplayMemberPath="DisplayName"
+                          AutomationProperties.Name="Shortcut target" Margin="0,4,0,12" />
+                <Button Content="Browse actions" Click="BrowseActions_Click" Style="{StaticResource SubtleButton}"
+                        HorizontalAlignment="Left" Margin="0,0,0,12" />
+                <CheckBox Content="Enabled" IsChecked="{Binding Enabled}" Foreground="{StaticResource TextPrimaryBrush}" Margin="0,0,0,8" />
+                <CheckBox Content="Limit to current profile" IsChecked="{Binding ActiveProfileOnly}" Foreground="{StaticResource TextPrimaryBrush}" Margin="0,0,0,12" />
+                <WrapPanel>
+                    <Button Content="Save shortcut" Command="{Binding SaveShortcutCommand}" Style="{StaticResource AccentButton}" Margin="0,0,8,4" />
+                    <Button Content="Delete" Click="Delete_Click" Style="{StaticResource SubtleButton}" Margin="0,0,0,4" />
+                </WrapPanel>
+                <TextBlock Text="{Binding Status}" Foreground="{StaticResource TextSecondaryBrush}" TextWrapping="Wrap" Margin="0,8,0,0" />
+            </StackPanel></ScrollViewer>
+        </Border>
+    </Grid>
+</UserControl>

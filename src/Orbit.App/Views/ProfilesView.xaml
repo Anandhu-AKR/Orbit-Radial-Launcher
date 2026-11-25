@@ -1,0 +1,65 @@
+<UserControl x:Class="Orbit.App.Views.ProfilesView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <Border Style="{StaticResource CardStyle}">
+        <DockPanel>
+            <TextBlock DockPanel.Dock="Top" Text="Context Profiles" FontSize="16" FontWeight="Medium"
+                       Foreground="{StaticResource TextPrimaryBrush}" Margin="0,0,0,16" />
+            <Button DockPanel.Dock="Bottom" Style="{StaticResource AccentButton}" Content="+ Create New Profile"
+                    Command="{Binding CreateProfileCommand}" HorizontalAlignment="Left" Margin="0,16,0,0" />
+            <Expander DockPanel.Dock="Bottom" Header="Application-specific radial menus for the selected profile"
+                      Foreground="{StaticResource TextPrimaryBrush}" Margin="0,12,0,0">
+                <ScrollViewer VerticalScrollBarVisibility="Auto" MaxHeight="340">
+                    <StackPanel Margin="0,8,8,0">
+                        <ComboBox ItemsSource="{Binding ApplicationRules}" SelectedItem="{Binding SelectedRule}"
+                                  DisplayMemberPath="ApplicationName" AutomationProperties.Name="Saved application rules" Margin="0,0,0,8" />
+                        <TextBlock Text="Process name (for example notepad)" />
+                        <TextBox Text="{Binding RuleProcess, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource OrbitTextBox}" Margin="0,4,0,8" />
+                        <TextBlock Text="Window title contains (optional)" />
+                        <TextBox Text="{Binding RuleTitle, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource OrbitTextBox}" Margin="0,4,0,8" />
+                        <TextBlock Text="Radial menu" />
+                        <ComboBox ItemsSource="{Binding RuleMenus}" SelectedItem="{Binding RuleMenu}" DisplayMemberPath="Name" Margin="0,4,0,8" />
+                        <CheckBox Content="Rule enabled" IsChecked="{Binding RuleEnabled}" Foreground="{StaticResource TextPrimaryBrush}" Margin="0,0,0,8" />
+                        <WrapPanel>
+                            <Button Content="New rule" Command="{Binding NewRuleCommand}" Style="{StaticResource SubtleButton}" Margin="0,0,8,0" />
+                            <Button Content="Save rule" Command="{Binding SaveRuleCommand}" Style="{StaticResource AccentButton}" Margin="0,0,8,0" />
+                            <Button Content="Delete rule" Command="{Binding DeleteRuleCommand}" Style="{StaticResource SubtleButton}" />
+                        </WrapPanel>
+                        <TextBlock Text="{Binding RuleStatus}" TextWrapping="Wrap" Margin="0,8,0,0" />
+                    </StackPanel>
+                </ScrollViewer>
+            </Expander>
+            <ListView ItemsSource="{Binding Profiles}" SelectedItem="{Binding SelectedProfile}"
+                      Background="Transparent" BorderThickness="0">
+                <ListView.ItemTemplate>
+                    <DataTemplate>
+                        <Border Padding="12,10" Margin="0,4" Background="{StaticResource SurfaceBrush}" CornerRadius="6">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="36" />
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Text="{Binding IconGlyph}" FontFamily="{StaticResource IconFont}"
+                                           FontSize="18" Foreground="{StaticResource AccentBrush}" VerticalAlignment="Center" />
+                                <StackPanel Grid.Column="1" Margin="12,0,0,0" VerticalAlignment="Center">
+                                    <TextBlock Text="{Binding Name}" FontWeight="Medium" Foreground="{StaticResource TextPrimaryBrush}" />
+                                    <TextBlock Text="Active Profile" FontSize="11" Foreground="{StaticResource SuccessBrush}"
+                                               Visibility="{Binding IsActive, Converter={StaticResource BoolToVisibilityConverter}}" />
+                                </StackPanel>
+                                <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
+                                    <Button Style="{StaticResource SubtleButton}" Content="Activate"
+                                            Command="{Binding DataContext.ActivateProfileCommand, RelativeSource={RelativeSource AncestorType=ListView}}"
+                                            CommandParameter="{Binding}" Margin="0,0,8,0" />
+                                    <Button Style="{StaticResource SubtleButton}" Content="Delete"
+                                            Command="{Binding DataContext.DeleteProfileCommand, RelativeSource={RelativeSource AncestorType=ListView}}"
+                                            CommandParameter="{Binding}" Foreground="{StaticResource ErrorBrush}" />
+                                </StackPanel>
+                            </Grid>
+                        </Border>
+                    </DataTemplate>
+                </ListView.ItemTemplate>
+            </ListView>
+        </DockPanel>
+    </Border>
+</UserControl>

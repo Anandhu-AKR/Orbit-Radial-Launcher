@@ -1,0 +1,183 @@
+<UserControl x:Class="Orbit.App.Views.RadialMenuView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:sys="clr-namespace:System;assembly=mscorlib"
+             xmlns:controls="clr-namespace:Orbit.Radial.Controls;assembly=Orbit.Radial">
+    <Grid IsEnabled="{Binding CanEdit}">
+        <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="2*" />
+            <ColumnDefinition Width="3*" />
+        </Grid.ColumnDefinitions>
+
+        <!-- Left: Live Circular Preview -->
+        <Border Grid.Column="0" Style="{StaticResource CardStyle}" Margin="0,0,16,0">
+            <StackPanel HorizontalAlignment="Center">
+                <TextBlock Text="Live Radial Menu Preview" FontSize="15" FontWeight="Medium"
+                           Foreground="{StaticResource TextPrimaryBrush}" HorizontalAlignment="Center" Margin="0,0,0,16" />
+                <Viewbox Width="270" Height="270">
+                    <controls:RadialMenuControl x:Name="RadialControl" />
+                </Viewbox>
+                <TextBlock Text="Click a sector to edit its properties" FontSize="11"
+                           Foreground="{StaticResource TextMutedBrush}" HorizontalAlignment="Center" Margin="0,16,0,0" />
+                <TextBlock Text="{Binding Status}" AutomationProperties.AutomationId="Orbit.Radial.Status" MaxWidth="270" TextWrapping="Wrap" Margin="0,12,0,0"
+                           Foreground="{StaticResource TextSecondaryBrush}" />
+            </StackPanel>
+        </Border>
+
+        <!-- Right: Sector Configuration Editor -->
+        <Border Grid.Column="1" Style="{StaticResource CardStyle}">
+            <ScrollViewer VerticalScrollBarVisibility="Auto">
+                <StackPanel>
+                    <TextBlock Text="Radial Configuration" FontSize="16" FontWeight="Medium"
+                               Foreground="{StaticResource TextPrimaryBrush}" Margin="0,0,0,16" />
+
+                    <ComboBox ItemsSource="{Binding Menus}" SelectedItem="{Binding SelectedMenu}"
+                              DisplayMemberPath="Name" AutomationProperties.Name="Saved radial menus" Margin="0,0,0,8" />
+                    <WrapPanel Margin="0,0,0,12">
+                        <Button Content="New" Command="{Binding CreateMenuCommand}" Style="{StaticResource SubtleButton}" Margin="0,0,8,4" />
+                        <Button Content="Duplicate" Command="{Binding DuplicateMenuCommand}" Style="{StaticResource SubtleButton}" Margin="0,0,8,4" />
+                        <Button Content="Delete" Click="DeleteMenu_Click" Style="{StaticResource SubtleButton}" Margin="0,0,0,4" />
+                        <Button Content="Restore starter menu" Click="RestoreStarter_Click" Style="{StaticResource SubtleButton}" Margin="8,0,0,4" />
+                    </WrapPanel>
+                    <Expander Header="Preset library" Foreground="{StaticResource TextPrimaryBrush}" Margin="0,4,0,12">
+                        <StackPanel Margin="0,8,0,0">
+                            <ComboBox ItemsSource="{Binding Presets}" SelectedItem="{Binding SelectedPreset}"
+                                      DisplayMemberPath="Name" AutomationProperties.Name="Available presets" Margin="0,0,0,8" />
+                            <TextBlock Text="{Binding SelectedPreset.Description}" TextWrapping="Wrap" Margin="0,0,0,8" />
+                            <TextBlock Text="{Binding PresetPreview.Error}" TextWrapping="Wrap"
+                                       Foreground="{StaticResource ErrorBrush}" />
+                            <ItemsControl ItemsSource="{Binding PresetPreview.Items}">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <StackPanel Margin="0,0,0,6" IsEnabled="{Binding Available}">
+                                            <TextBlock Text="{Binding Label}" FontWeight="Medium" />
+                                            <TextBlock Text="{Binding Action}" Foreground="{StaticResource TextMutedBrush}" />
+                                            <TextBlock Text="{Binding Target}" TextWrapping="Wrap" />
+                                            <TextBlock Text="{Binding Arguments}" TextWrapping="Wrap" />
+                                        </StackPanel>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                            <Button Content="Install as new menu" Click="InstallPreset_Click"
+                                    IsEnabled="{Binding PresetPreview.CanInstall}" Style="{StaticResource SubtleButton}"
+                                    HorizontalAlignment="Left" Margin="0,8,0,0" />
+                        </StackPanel>
+                    </Expander>
+
+                    <StackPanel Visibility="{Binding CurrentMenu, Converter={StaticResource BoolToVisibilityConverter}}">
+                        <TextBlock Text="Menu name" Foreground="{StaticResource TextSecondaryBrush}" />
+                        <TextBox Text="{Binding CurrentMenu.Name, UpdateSourceTrigger=PropertyChanged}"
+                                 Style="{StaticResource OrbitTextBox}" Margin="0,4,0,8" />
+                        <CheckBox Content="Use as default" IsChecked="{Binding CurrentMenu.IsDefault}"
+                                  Foreground="{StaticResource TextPrimaryBrush}" Margin="0,0,0,12" />
+                        <TextBlock Text="Menu radius (DIP)" Foreground="{StaticResource TextSecondaryBrush}" />
+                        <ComboBox ItemsSource="{Binding MenuSizes}" SelectedItem="{Binding MenuSize}"
+                                  AutomationProperties.Name="Menu radius" Margin="0,4,0,12" />
+                    </StackPanel>
+
+                    <!-- Sector Count Selector -->
+                    <TextBlock Text="{Binding CurrentMenu.SectorCount, StringFormat='Sectors in this menu: {0}'}" FontSize="13" Foreground="{StaticResource TextSecondaryBrush}" Margin="0,0,0,8" />
+                    <WrapPanel Margin="0,0,0,12">
+                        <Button Style="{StaticResource SubtleButton}" Content="4 Sectors" Margin="0,0,8,0"
+                                Command="{Binding ChangeSectorCountCommand}">
+                            <Button.CommandParameter><sys:Int32>4</sys:Int32></Button.CommandParameter>
+                        </Button>
+                        <Button Style="{StaticResource SubtleButton}" Content="6 Sectors" Margin="0,0,8,0"
+                                Command="{Binding ChangeSectorCountCommand}">
+                            <Button.CommandParameter><sys:Int32>6</sys:Int32></Button.CommandParameter>
+                        </Button>
+                        <Button Style="{StaticResource SubtleButton}" Content="8 Sectors" Margin="0,0,8,0"
+                                Command="{Binding ChangeSectorCountCommand}">
+                            <Button.CommandParameter><sys:Int32>8</sys:Int32></Button.CommandParameter>
+                        </Button>
+                        <Button Style="{StaticResource SubtleButton}" Content="10 Sectors" Margin="0,0,8,0"
+                                Command="{Binding ChangeSectorCountCommand}">
+                            <Button.CommandParameter><sys:Int32>10</sys:Int32></Button.CommandParameter>
+                        </Button>
+                        <Button Style="{StaticResource SubtleButton}" Content="12 Sectors"
+                                Command="{Binding ChangeSectorCountCommand}">
+                            <Button.CommandParameter><sys:Int32>12</sys:Int32></Button.CommandParameter>
+                        </Button>
+                    </WrapPanel>
+
+                    <!-- Sectors List -->
+                    <TextBlock Text="Menu Sectors:" FontSize="14" FontWeight="Medium"
+                               Foreground="{StaticResource TextPrimaryBrush}" Margin="0,0,0,8" />
+                    <ListView ItemsSource="{Binding Sectors}" SelectedItem="{Binding SelectedSector}" AutomationProperties.AutomationId="Orbit.Radial.Sectors"
+                              Background="Transparent" BorderThickness="0" MaxHeight="220" Margin="0,0,0,12">
+                        <ListView.ItemTemplate>
+                            <DataTemplate>
+                                <Border Padding="10,6" Margin="0,2" Background="{StaticResource SurfaceBrush}" CornerRadius="6">
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="30" />
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock Text="{Binding Index, StringFormat='#{0}'}"
+                                                   Foreground="{StaticResource TextMutedBrush}" VerticalAlignment="Center" />
+                                        <TextBlock Grid.Column="1" FontWeight="Medium" VerticalAlignment="Center" Margin="8,0">
+                                            <TextBlock.Style>
+                                                <Style TargetType="TextBlock">
+                                                    <Setter Property="Text" Value="{Binding Label}" />
+                                                    <Setter Property="Foreground" Value="{StaticResource TextPrimaryBrush}" />
+                                                    <Style.Triggers>
+                                                        <DataTrigger Binding="{Binding HasAssignment}" Value="False">
+                                                            <Setter Property="Text" Value="Unassigned" />
+                                                            <Setter Property="Foreground" Value="{StaticResource TextMutedBrush}" />
+                                                        </DataTrigger>
+                                                    </Style.Triggers>
+                                                </Style>
+                                            </TextBlock.Style>
+                                        </TextBlock>
+                                        <Border Grid.Column="2" Width="12" Height="12" CornerRadius="6"
+                                                Background="{Binding Color, Converter={StaticResource StringToColorBrushConverter}}"
+                                                VerticalAlignment="Center" />
+                                    </Grid>
+                                </Border>
+                            </DataTemplate>
+                        </ListView.ItemTemplate>
+                    </ListView>
+
+                    <WrapPanel Margin="0,0,0,12">
+                        <Button Content="Move up" Command="{Binding MoveSectorUpCommand}" Style="{StaticResource SubtleButton}" Margin="0,0,8,4" />
+                        <Button Content="Move down" Command="{Binding MoveSectorDownCommand}" Style="{StaticResource SubtleButton}" Margin="0,0,0,4" />
+                    </WrapPanel>
+
+                    <!-- Selected Sector Editor -->
+                    <StackPanel Visibility="{Binding SelectedSector, Converter={StaticResource BoolToVisibilityConverter}}">
+                        <TextBlock Text="Edit Sector Label:" FontSize="13" Foreground="{StaticResource TextSecondaryBrush}" Margin="0,0,0,4" />
+                        <TextBox Style="{StaticResource OrbitTextBox}" Text="{Binding SelectedSector.Label, UpdateSourceTrigger=PropertyChanged}" Margin="0,0,0,12" />
+
+                        <TextBlock Text="Sector Color (Hex):" FontSize="13" Foreground="{StaticResource TextSecondaryBrush}" Margin="0,0,0,4" />
+                        <TextBox Style="{StaticResource OrbitTextBox}" Text="{Binding SelectedSector.Color, UpdateSourceTrigger=PropertyChanged}" Margin="0,0,0,16" />
+
+                        <TextBlock Text="Sector icon" Foreground="{StaticResource TextSecondaryBrush}" />
+                        <TextBox Style="{StaticResource OrbitTextBox}" Text="{Binding SelectedSector.IconGlyph, UpdateSourceTrigger=PropertyChanged}"
+                                 FontFamily="{StaticResource IconFont}" Margin="0,4,0,12" />
+                        <TextBlock Text="{Binding AssignmentStatus}" TextWrapping="Wrap"
+                                   AutomationProperties.AutomationId="Orbit.Radial.Assignment"
+                                   Foreground="{StaticResource TextSecondaryBrush}" Margin="0,0,0,8" />
+                        <WrapPanel Margin="0,0,0,12">
+                            <Button Content="Choose action" Click="ChooseAction_Click" Style="{StaticResource AccentButton}"
+                                    AutomationProperties.AutomationId="Orbit.Radial.Choose" Margin="0,0,8,4" />
+                            <Button Content="Create action" Click="CreateAction_Click" Style="{StaticResource SubtleButton}"
+                                    AutomationProperties.AutomationId="Orbit.Radial.CreateAction" Margin="0,0,8,4" />
+                            <Button Content="Add folder or drive…" Click="Folder_Click" Style="{StaticResource SubtleButton}"
+                                    AutomationProperties.AutomationId="Orbit.Radial.AddFolder" Margin="0,0,8,4" />
+                            <Button Content="Clear assignment" Command="{Binding ClearAssignmentCommand}" Style="{StaticResource SubtleButton}" Margin="0,0,0,4" />
+                            <Button Content="Test action" Command="{Binding TestAssignmentCommand}" IsEnabled="{Binding CanTestAssignment}"
+                                    Style="{StaticResource SubtleButton}" Margin="8,0,0,4" />
+                        </WrapPanel>
+                    </StackPanel>
+
+                    <Button Style="{StaticResource AccentButton}" Content="Save Menu"
+                            Command="{Binding SaveSectorCommand}" AutomationProperties.AutomationId="Orbit.Radial.Save"
+                            HorizontalAlignment="Left" Margin="0,0,0,20" />
+
+
+                </StackPanel>
+            </ScrollViewer>
+        </Border>
+    </Grid>
+</UserControl>

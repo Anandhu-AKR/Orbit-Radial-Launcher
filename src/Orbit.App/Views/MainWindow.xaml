@@ -1,0 +1,276 @@
+<Window x:Class="Orbit.App.Views.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+        xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+        xmlns:views="clr-namespace:Orbit.App.Views"
+        mc:Ignorable="d"
+        AutomationProperties.AutomationId="Orbit.Dashboard"
+        Title="Orbit — Windows Automation &amp; Radial Launcher"
+        Height="780" Width="1180" MinHeight="600" MinWidth="950"
+        WindowStartupLocation="CenterScreen"
+        Background="{StaticResource BackgroundBrush}" FontFamily="{StaticResource DefaultFont}">
+
+    <Grid>
+        <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="230" />
+            <ColumnDefinition Width="*" />
+        </Grid.ColumnDefinitions>
+
+        <!-- Left Navigation Sidebar -->
+        <Border Grid.Column="0" Background="{StaticResource NavBackgroundBrush}"
+                BorderBrush="{StaticResource BorderBrush}" BorderThickness="0,0,1,0">
+            <Grid>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="*" />
+                    <RowDefinition Height="Auto" />
+                </Grid.RowDefinitions>
+
+                <!-- App Brand Header -->
+                <Border Grid.Row="0" Padding="20,24,20,18">
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                        <Border Width="38" Height="38" CornerRadius="10" Background="{StaticResource SurfaceBrush}"
+                                BorderBrush="{StaticResource BorderBrush}" BorderThickness="1">
+                            <Canvas Width="28" Height="28" HorizontalAlignment="Center" VerticalAlignment="Center">
+                                <!-- Focal Core -->
+                                <Ellipse Canvas.Left="10" Canvas.Top="10" Width="8" Height="8" Fill="{StaticResource CobaltBrush}" />
+                                <!-- 270 deg Orbital Arc -->
+                                <Path Stroke="{StaticResource TextPrimaryBrush}" StrokeThickness="2.5" StrokeStartLineCap="Round" StrokeEndLineCap="Round"
+                                      Data="M 17 3.5 A 11 11 0 1 1 3.5 17" />
+                                <!-- Kinetic Satellite Node -->
+                                <Ellipse Canvas.Left="20" Canvas.Top="4" Width="5.5" Height="5.5" Fill="{StaticResource CobaltBrush}" />
+                            </Canvas>
+                        </Border>
+                        <StackPanel Margin="14,0,0,0" VerticalAlignment="Center">
+                            <TextBlock Text="orbit" FontSize="20" FontWeight="Medium"
+                                       Foreground="{StaticResource TextPrimaryBrush}" Margin="0,-2,0,0" />
+                            <TextBlock Text="Native Productivity" FontSize="11"
+                                       Foreground="{StaticResource TextSecondaryBrush}" />
+                        </StackPanel>
+                    </StackPanel>
+                </Border>
+
+                <!-- Navigation Menu Items -->
+                <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto">
+                    <StackPanel Margin="8,8,8,8">
+                        <RadioButton Style="{StaticResource NavButton}" Tag="&#xE80F;" Content="Overview"
+                                     IsChecked="True" Command="{Binding NavigateCommand}" CommandParameter="Overview" />
+                        <RadioButton Style="{StaticResource NavButton}" Tag="&#xE713;" Content="Radial Menu" AutomationProperties.AutomationId="Orbit.Navigate.RadialMenu"
+                                     Command="{Binding NavigateCommand}" CommandParameter="RadialMenu" />
+                        <RadioButton Style="{StaticResource NavButton}" Tag="&#xE765;" Content="Shortcuts"
+                                     Command="{Binding NavigateCommand}" CommandParameter="Shortcuts" />
+                        <RadioButton Style="{StaticResource NavButton}" Tag="&#xE8C8;" Content="Quick Text" AutomationProperties.AutomationId="Orbit.Navigate.QuickText"
+                                     Command="{Binding NavigateCommand}" CommandParameter="QuickText" />
+                        <RadioButton Style="{StaticResource NavButton}" Tag="&#xE77F;" Content="Clipboard"
+                                     Command="{Binding NavigateCommand}" CommandParameter="Clipboard" />
+                        <RadioButton Style="{StaticResource NavButton}" Tag="&#xE7FC;" Content="Actions" AutomationProperties.AutomationId="Orbit.Navigate.Actions"
+                                     Command="{Binding NavigateCommand}" CommandParameter="Actions" />
+                        <RadioButton Style="{StaticResource NavButton}" Tag="&#xE9D5;" Content="Workflows" AutomationProperties.AutomationId="Orbit.Navigate.Workflows"
+                                     Command="{Binding NavigateCommand}" CommandParameter="Workflows" />
+                        <RadioButton Style="{StaticResource NavButton}" Tag="&#xE77B;" Content="Profiles"
+                                     Command="{Binding NavigateCommand}" CommandParameter="Profiles" />
+                        <RadioButton Style="{StaticResource NavButton}" Tag="&#xE713;" Content="Settings" AutomationProperties.AutomationId="Orbit.Navigate.Settings"
+                                     Command="{Binding NavigateCommand}" CommandParameter="Settings" />
+                    </StackPanel>
+                </ScrollViewer>
+
+                <!-- Bottom Profile & Kill Switch Status -->
+                <Border Grid.Row="2" Padding="14,12" BorderBrush="{StaticResource BorderBrush}" BorderThickness="0,1,0,0">
+                    <StackPanel>
+                        <Grid Margin="0,0,0,10">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <StackPanel VerticalAlignment="Center">
+                                <TextBlock Text="ACTIVE PROFILE" FontSize="10" FontWeight="Medium"
+                                           Foreground="{StaticResource TextMutedBrush}" />
+                                <TextBlock Text="{Binding ActiveProfileName}" FontSize="13" FontWeight="Medium"
+                                           Foreground="{StaticResource TextPrimaryBrush}" Margin="0,2,0,0" />
+                            </StackPanel>
+                        </Grid>
+                        <Button Style="{StaticResource SubtleButton}" Command="{Binding ToggleKillSwitchCommand}"
+                                HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" Background="#1E293B">
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock Text="&#xE7BA;" FontFamily="{StaticResource IconFont}" FontSize="13"
+                                           Foreground="{StaticResource AccentBrush}" />
+                                <TextBlock Text=" Shortcuts Kill-Switch" FontSize="12" Margin="6,0,0,0" />
+                            </StackPanel>
+                        </Button>
+                    </StackPanel>
+                </Border>
+            </Grid>
+        </Border>
+
+        <!-- Main Content Area -->
+        <Grid Grid.Column="1">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="*" />
+            </Grid.RowDefinitions>
+
+            <!-- Top Header Bar -->
+            <Border Grid.Row="0" Height="56" Background="{StaticResource SurfaceBrush}"
+                    BorderBrush="{StaticResource BorderBrush}" BorderThickness="0,0,0,1" Padding="24,0">
+                <Grid VerticalAlignment="Center">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+
+                    <TextBlock Text="{Binding CurrentPage}" FontSize="18" FontWeight="Medium"
+                               Foreground="{StaticResource TextPrimaryBrush}" VerticalAlignment="Center" />
+
+                    <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                        <Button Content="Get started" Click="GetStarted_Click" Style="{StaticResource SubtleButton}" Margin="0,0,8,0"/>
+                        <Button Style="{StaticResource SubtleButton}" Click="OpenRadialMenu_Click" AutomationProperties.AutomationId="Orbit.OpenRadial" Margin="0,0,8,0">
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock Text="&#xE713;" FontFamily="{StaticResource IconFont}" Margin="0,0,6,0" />
+                                <TextBlock Text="Test Radial" />
+                            </StackPanel>
+                        </Button>
+                        <Button Style="{StaticResource AccentButton}" Click="OpenQuickPicker_Click" AutomationProperties.AutomationId="Orbit.OpenQuickText">
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock Text="&#xE8C8;" FontFamily="{StaticResource IconFont}" Margin="0,0,6,0" />
+                                <TextBlock Text="Quick Text Picker" />
+                            </StackPanel>
+                        </Button>
+                    </StackPanel>
+                </Grid>
+            </Border>
+
+            <!-- Page Views Host -->
+            <Border Grid.Row="1" Padding="24">
+                <Grid>
+                    <!-- Overview -->
+                    <views:OverviewView DataContext="{Binding OverviewVM}">
+                        <views:OverviewView.Style>
+                            <Style TargetType="views:OverviewView">
+                                <Setter Property="Visibility" Value="Collapsed" />
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding DataContext.CurrentPage, RelativeSource={RelativeSource AncestorType=Window}}" Value="Overview">
+                                        <Setter Property="Visibility" Value="Visible" />
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </views:OverviewView.Style>
+                    </views:OverviewView>
+
+                    <!-- Radial Menu -->
+                    <views:RadialMenuView x:Name="RadialEditor" DataContext="{Binding RadialMenuVM}">
+                        <views:RadialMenuView.Style>
+                            <Style TargetType="views:RadialMenuView">
+                                <Setter Property="Visibility" Value="Collapsed" />
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding DataContext.CurrentPage, RelativeSource={RelativeSource AncestorType=Window}}" Value="RadialMenu">
+                                        <Setter Property="Visibility" Value="Visible" />
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </views:RadialMenuView.Style>
+                    </views:RadialMenuView>
+
+                    <!-- Shortcuts -->
+                    <views:ShortcutsView DataContext="{Binding ShortcutsVM}">
+                        <views:ShortcutsView.Style>
+                            <Style TargetType="views:ShortcutsView">
+                                <Setter Property="Visibility" Value="Collapsed" />
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding DataContext.CurrentPage, RelativeSource={RelativeSource AncestorType=Window}}" Value="Shortcuts">
+                                        <Setter Property="Visibility" Value="Visible" />
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </views:ShortcutsView.Style>
+                    </views:ShortcutsView>
+
+                    <!-- Quick Text -->
+                    <views:QuickTextView DataContext="{Binding QuickTextVM}">
+                        <views:QuickTextView.Style>
+                            <Style TargetType="views:QuickTextView">
+                                <Setter Property="Visibility" Value="Collapsed" />
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding DataContext.CurrentPage, RelativeSource={RelativeSource AncestorType=Window}}" Value="QuickText">
+                                        <Setter Property="Visibility" Value="Visible" />
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </views:QuickTextView.Style>
+                    </views:QuickTextView>
+
+                    <!-- Clipboard -->
+                    <views:ClipboardView DataContext="{Binding ClipboardVM}">
+                        <views:ClipboardView.Style>
+                            <Style TargetType="views:ClipboardView">
+                                <Setter Property="Visibility" Value="Collapsed" />
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding DataContext.CurrentPage, RelativeSource={RelativeSource AncestorType=Window}}" Value="Clipboard">
+                                        <Setter Property="Visibility" Value="Visible" />
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </views:ClipboardView.Style>
+                    </views:ClipboardView>
+
+                    <!-- Actions -->
+                    <views:ActionsView DataContext="{Binding ActionsVM}">
+                        <views:ActionsView.Style>
+                            <Style TargetType="views:ActionsView">
+                                <Setter Property="Visibility" Value="Collapsed" />
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding DataContext.CurrentPage, RelativeSource={RelativeSource AncestorType=Window}}" Value="Actions">
+                                        <Setter Property="Visibility" Value="Visible" />
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </views:ActionsView.Style>
+                    </views:ActionsView>
+
+                    <!-- Workflows -->
+                    <views:WorkflowsView DataContext="{Binding WorkflowsVM}">
+                        <views:WorkflowsView.Style>
+                            <Style TargetType="views:WorkflowsView">
+                                <Setter Property="Visibility" Value="Collapsed" />
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding DataContext.CurrentPage, RelativeSource={RelativeSource AncestorType=Window}}" Value="Workflows">
+                                        <Setter Property="Visibility" Value="Visible" />
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </views:WorkflowsView.Style>
+                    </views:WorkflowsView>
+
+                    <!-- Profiles -->
+                    <views:ProfilesView DataContext="{Binding ProfilesVM}">
+                        <views:ProfilesView.Style>
+                            <Style TargetType="views:ProfilesView">
+                                <Setter Property="Visibility" Value="Collapsed" />
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding DataContext.CurrentPage, RelativeSource={RelativeSource AncestorType=Window}}" Value="Profiles">
+                                        <Setter Property="Visibility" Value="Visible" />
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </views:ProfilesView.Style>
+                    </views:ProfilesView>
+
+                    <!-- Settings -->
+                    <views:SettingsView DataContext="{Binding SettingsVM}">
+                        <views:SettingsView.Style>
+                            <Style TargetType="views:SettingsView">
+                                <Setter Property="Visibility" Value="Collapsed" />
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding DataContext.CurrentPage, RelativeSource={RelativeSource AncestorType=Window}}" Value="Settings">
+                                        <Setter Property="Visibility" Value="Visible" />
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </views:SettingsView.Style>
+                    </views:SettingsView>
+
+                </Grid>
+            </Border>
+        </Grid>
+    </Grid>
+</Window>

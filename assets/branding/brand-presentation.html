@@ -1,0 +1,244 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Orbit — Brand Identity & Design System</title>
+  <style>
+    :root {
+      --bg-dark: #101114;
+      --bg-surface: #1B1D22;
+      --border: #282A30;
+      --text-primary: #F5F6F8;
+      --text-secondary: #9298A3;
+      --cobalt: #536DFE;
+      --violet: #846BEB;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      background-color: var(--bg-dark);
+      color: var(--text-primary);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      padding: 48px;
+      line-height: 1.6;
+    }
+    header {
+      border-bottom: 1px solid var(--border);
+      padding-bottom: 32px;
+      margin-bottom: 48px;
+    }
+    h1 { font-size: 36px; font-weight: 700; letter-spacing: -0.5px; }
+    p.lead { font-size: 18px; color: var(--text-secondary); margin-top: 8px; }
+    section { margin-bottom: 64px; }
+    h2 { font-size: 20px; text-transform: uppercase; letter-spacing: 1.5px; color: var(--cobalt); margin-bottom: 24px; }
+    .grid { display: grid; gap: 24px; }
+    .grid-3 { grid-template-columns: repeat(3, 1fr); }
+    .grid-2 { grid-template-columns: repeat(2, 1fr); }
+    .grid-4 { grid-template-columns: repeat(4, 1fr); }
+    .card {
+      background: var(--bg-surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 24px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      text-align: center;
+    }
+    .card-preview {
+      height: 180px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      width: 100%;
+      margin-bottom: 16px;
+    }
+    .card h3 { font-size: 16px; font-weight: 600; margin-bottom: 4px; }
+    .card p { font-size: 13px; color: var(--text-secondary); }
+    .badge {
+      display: inline-block;
+      padding: 4px 8px;
+      border-radius: 4px;
+      font-size: 11px;
+      font-weight: 600;
+      text-transform: uppercase;
+      margin-top: 8px;
+    }
+    .badge-primary { background: rgba(83, 109, 254, 0.15); color: var(--cobalt); }
+    .badge-alt { background: rgba(146, 152, 163, 0.15); color: var(--text-secondary); }
+    .swatch {
+      width: 100%;
+      height: 64px;
+      border-radius: 6px;
+      margin-bottom: 12px;
+      border: 1px solid rgba(255,255,255,0.08);
+    }
+    .scale-row {
+      display: flex;
+      align-items: center;
+      gap: 24px;
+      padding: 20px;
+      background: var(--bg-surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+    }
+    .scale-item { display: flex; flex-direction: column; align-items: center; gap: 8px; }
+    .scale-item span { font-size: 11px; color: var(--text-secondary); }
+  </style>
+</head>
+<body>
+
+  <header>
+    <h1>Orbit Visual Identity</h1>
+    <p class="lead">Native Windows Radial Launcher & Desktop Automation Platform</p>
+  </header>
+
+  <!-- 1. Concepts -->
+  <section>
+    <h2>1. Concept Exploration & Evaluation</h2>
+    <div class="grid grid-3">
+      <div class="card">
+        <div class="card-preview">
+          <!-- Concept A -->
+          <svg viewBox="0 0 100 100" width="80" height="80">
+            <circle cx="50" cy="50" r="11" fill="#536DFE" />
+            <path d="M 58.8 16.1 A 35 35 0 1 1 16.1 58.8" stroke="#F5F6F8" stroke-width="8" stroke-linecap="round" fill="none" />
+            <circle cx="73" cy="27" r="7.5" fill="#536DFE" />
+          </svg>
+        </div>
+        <h3>Concept A: The Aperture Orbit</h3>
+        <p>Interrupted 270° ring, focal core, and kinetic satellite node. High contrast silhouette.</p>
+        <span class="badge badge-primary">Selected Identity</span>
+      </div>
+      <div class="card">
+        <div class="card-preview">
+          <!-- Concept B -->
+          <svg viewBox="0 0 100 100" width="80" height="80">
+            <circle cx="50" cy="50" r="8" fill="#F5F6F8" />
+            <path d="M 50 25 A 25 25 0 0 1 75 50" stroke="#536DFE" stroke-width="7" stroke-linecap="round" fill="none" />
+            <path d="M 50 75 A 25 25 0 0 1 25 50" stroke="#536DFE" stroke-width="7" stroke-linecap="round" fill="none" />
+            <path d="M 50 12 A 38 38 0 1 1 12 50" stroke="#F5F6F8" stroke-width="5" stroke-linecap="round" fill="none" opacity="0.4" />
+          </svg>
+        </div>
+        <h3>Concept B: Concentric Vectors</h3>
+        <p>Nested offset arcs revolving around an anchor point. Multi-layered workflow symbolism.</p>
+        <span class="badge badge-alt">Exploration</span>
+      </div>
+      <div class="card">
+        <div class="card-preview">
+          <!-- Concept C -->
+          <svg viewBox="0 0 100 100" width="80" height="80">
+            <circle cx="50" cy="50" r="35" stroke="#F5F6F8" stroke-width="6" fill="none" />
+            <circle cx="50" cy="50" r="12" fill="#1B1D22" stroke="#536DFE" stroke-width="5" />
+            <circle cx="78" cy="30" r="8" fill="#536DFE" />
+          </svg>
+        </div>
+        <h3>Concept C: Unbroken Trajectory</h3>
+        <p>Continuous outer ring with offset focus vertex. Planetary aesthetic (rejected for abstraction).</p>
+        <span class="badge badge-alt">Exploration</span>
+      </div>
+    </div>
+  </section>
+
+  <!-- 2. Master Lockups -->
+  <section>
+    <h2>2. Primary Brand Lockups</h2>
+    <div class="grid grid-2">
+      <div class="card">
+        <div class="card-preview">
+          <img src="orbit-logo-horizontal.svg" alt="Orbit Horizontal Logo" style="max-width: 280px;" />
+        </div>
+        <h3>Horizontal Lockup</h3>
+        <p>For application title bar, navigation headers, and web properties.</p>
+      </div>
+      <div class="card">
+        <div class="card-preview">
+          <img src="orbit-logo-vertical.svg" alt="Orbit Vertical Logo" style="max-height: 140px;" />
+        </div>
+        <h3>Vertical Lockup</h3>
+        <p>For splash screens, installer windows, and hero presentations.</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- 3. Light & Dark Themes -->
+  <section>
+    <h2>3. Surface Applications</h2>
+    <div class="grid grid-2">
+      <div class="card" style="background: #101114;">
+        <div class="card-preview">
+          <img src="orbit-logo-dark.svg" alt="Dark Mode Logo" style="max-width: 280px;" />
+        </div>
+        <h3>Dark Canvas (#101114)</h3>
+        <p>Default native Windows dark environment.</p>
+      </div>
+      <div class="card" style="background: #F8FAFC; border-color: #E2E8F0;">
+        <div class="card-preview">
+          <img src="orbit-logo-light.svg" alt="Light Mode Logo" style="max-width: 280px;" />
+        </div>
+        <h3 style="color: #0F172A;">Light Canvas (#F5F6F8)</h3>
+        <p style="color: #64748B;">High-contrast black & cobalt reproduction.</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- 4. Windows App Icon Scalability -->
+  <section>
+    <h2>4. Windows Icon Scale Verification</h2>
+    <div class="scale-row">
+      <div class="scale-item">
+        <img src="orbit-app-icon-128.png" width="128" height="128" alt="128px" />
+        <span>128px</span>
+      </div>
+      <div class="scale-item">
+        <img src="orbit-app-icon-64.png" width="64" height="64" alt="64px" />
+        <span>64px</span>
+      </div>
+      <div class="scale-item">
+        <img src="orbit-app-icon-48.png" width="48" height="48" alt="48px" onerror="this.src='orbit-app-icon-64.png';this.width=48;this.height=48;" />
+        <span>48px</span>
+      </div>
+      <div class="scale-item">
+        <img src="orbit-app-icon-32.png" width="32" height="32" alt="32px" />
+        <span>32px</span>
+      </div>
+      <div class="scale-item">
+        <img src="orbit-app-icon-16.png" width="16" height="16" alt="16px" />
+        <span>16px (Taskbar)</span>
+      </div>
+      <div class="scale-item" style="margin-left: auto;">
+        <img src="orbit-tray-icon.svg" width="24" height="24" alt="Tray" />
+        <span>Tray Icon</span>
+      </div>
+    </div>
+  </section>
+
+  <!-- 5. Color System -->
+  <section>
+    <h2>5. Color Architecture</h2>
+    <div class="grid grid-4">
+      <div class="card">
+        <div class="swatch" style="background: #101114;"></div>
+        <h3>Near-Black</h3>
+        <p>#101114</p>
+      </div>
+      <div class="card">
+        <div class="swatch" style="background: #1B1D22;"></div>
+        <h3>Graphite</h3>
+        <p>#1B1D22</p>
+      </div>
+      <div class="card">
+        <div class="swatch" style="background: #536DFE;"></div>
+        <h3>Electric Cobalt</h3>
+        <p>#536DFE</p>
+      </div>
+      <div class="card">
+        <div class="swatch" style="background: #F5F6F8;"></div>
+        <h3 style="color: #101114;">White (Pearl)</h3>
+        <p>#F5F6F8</p>
+      </div>
+    </div>
+  </section>
+
+</body>
+</html>

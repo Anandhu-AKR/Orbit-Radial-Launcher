@@ -1,0 +1,234 @@
+using System.ComponentModel;
+using System.Reflection;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Media;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging.Abstractions;
+using Orbit.Actions.ActionRegistry;
+using Orbit.App.Views;
+using Orbit.Core.Interfaces;
+using Orbit.Core.Models;
+using Orbit.Radial.Controls;
+using Xunit;
+
+namespace Orbit.App.Tests;
+
+public class RadialLifecycleTests
+{
+    [Fact]
+    public Task GlassSeparatesSectorTransparencyFromLegibleLabels() => OnSta(() =>
+    {
+        var dial = new RadialMenuControl();
+        var menu = new RadialMenu { SectorCount = 8, Sectors = [new() { Label = "Applications", ActionId = "apps" }] };
+        dial.SetMenu(menu);
+        var canvas = Assert.IsType<Canvas>(dial.FindName("SectorsCanvas"));
+        var segment = canvas.Children.OfType<System.Windows.Shapes.Path>().First();
+        var label = canvas.Children.OfType<StackPanel>().First().Children.OfType<Border>().Single();
+        var text = Assert.IsType<TextBlock>(label.Child);
+        Assert.Equal(FontWeights.SemiBold, text.FontWeight);
+        Assert.Equal(12d, text.FontSize);
+        Assert.Equal("Applications", text.Text);
+        var typeface = new Typeface(text.FontFamily, text.FontStyle, text.FontWeight, text.FontStretch);
+        Assert.True(typeface.TryGetGlyphTypeface(out var glyphs));
+        Assert.Contains(glyphs.FamilyNames.Values, family => family.StartsWith("Inter Display", StringComparison.Ordinal));
+
+        if (!SystemParameters.HighContrast)
+        {
+            var tint = Assert.IsType<LinearGradientBrush>(segment.Fill);
+            Assert.True(tint.GradientStops[0].Color.A < tint.GradientStops[1].Color.A);
+            Assert.True(tint.GradientStops[0].Color.A < 160);
+            Assert.Equal(byte.MaxValue, ((SolidColorBrush)text.Foreground).Color.A);
+            dial.ApplyGlass(new GlassPreferences { Opacity = 100 }, "");
+            var opaque = Assert.IsType<LinearGradientBrush>(canvas.Children.OfType<System.Windows.Shapes.Path>().First().Fill);
+            Assert.All(opaque.GradientStops, stop => Assert.Equal(byte.MaxValue, stop.Color.A));
+        }
+    });
+
+    [Fact]
+    public Task OuterRingUsesSeparateHitGeometryAndRemainsKeyboardAccessible() => OnSta(() =>
+    {
+        var dial = new RadialMenuControl();
+        var menu = new RadialMenu { SectorCount = 4, Sectors = [new() { Label = "All Apps", ActionId = "picker" }] };
+        var pinned = new RadialSector { Index = 0, Label = "Pinned", ActionId = "app" };
+        dial.SetMenu(menu, outerSectors: [pinned]);
+        var canvas = Assert.IsType<Canvas>(dial.FindName("SectorsCanvas"));
+        var segments = canvas.Children.OfType<System.Windows.Shapes.Path>().ToArray();
+        Assert.Equal(5, segments.Length);
+        Assert.True(segments[4].Data.FillContains(new Point(200, 40)));
+        Assert.False(segments[4].Data.FillContains(new Point(200, 114)));
+        RadialSector? selection = null;
+        dial.SectorSelected += (_, sector) => selection = sector;
+        dial.MoveSelection(-1);
+        dial.SelectHighlighted();
+        Assert.Same(pinned, selection);
+        dial.SetMenu(menu);
+        Assert.Equal(4, canvas.Children.OfType<System.Windows.Shapes.Path>().Count());
+    });
+
+    [Fact]
+    public Task ContextHubSwitchesToTheResolvedRegularMenuAndBackWithoutDismissing() => OnSta(() =>
+    {
+        var window = CreateWindow();
+        var dial = Assert.IsType<RadialMenuControl>(window.FindName("RadialControl"));
+        var hub = Assert.IsType<Border>(dial.FindName("CenterHub"));
+        var badge = Assert.IsType<TextBlock>(dial.FindName("ContextBadge"));
+        var label = Assert.IsType<TextBlock>(dial.FindName("HubText"));
+        var regular = new RadialMenu { Sectors = [new() { Label = "Custom shortcut", ActionId = "saved" }] };
+        var context = new RadialMenu { Sectors = [new() { Label = "Copy File Paths" }] };
+        window.LoadContextMenu(context, new ContextSnapshot { PrimaryContextType = ContextType.FileSelection },
+            [new ContextActionDescriptor()], regular);
+        try
+        {
+            Assert.Equal("MAIN MENU", badge.Text);
+            ClickHub();
+            Assert.Equal("CONTEXT MENU", badge.Text);
+            dial.SelectFirst();
+            Assert.Equal("Custom shortcut", label.Text);
+
+            ClickHub();
+            Assert.Equal("MAIN MENU", badge.Text);
+            dial.SelectFirst();
+            Assert.Equal("Copy File Paths", label.Text);
+            Assert.False(window.IsDismissed);
+        }
+        finally { window.Dismiss(); }
+
+        void ClickHub() => hub.RaiseEvent(new System.Windows.Input.MouseButtonEventArgs(
+            System.Windows.Input.Mouse.PrimaryDevice, 0, System.Windows.Input.MouseButton.Left)
+            { RoutedEvent = UIElement.MouseLeftButtonUpEvent });
+    });
+
+    [Fact]
+    public Task ClosingWithDeactivationAndRepeatedSelectionClosesAndExecutesOnce() => OnSta(() =>
+    {
+        var window = CreateWindow();
+        var sector = new RadialSector();
+        int actions = 0;
+        window.LoadContextMenu(new RadialMenu { Sectors = [sector] }, new ContextSnapshot(),
+            [new ContextActionDescriptor { CustomExecution = (_, _) =>
+            {
+                actions++;
+                return Task.FromResult(ActionResult.Ok());
+            } }]);
+
+        int closed = 0;
+        window.Closed += (_, _) => closed++;
+        window.Closing += (_, _) =>
+        {
+            typeof(Window).GetMethod("OnDeactivated", BindingFlags.Instance | BindingFlags.NonPublic)!
+                .Invoke(window, [EventArgs.Empty]);
+            Assert.False(window.Dismiss());
+            Assert.True(window.SelectSectorAsync(sector).IsCompletedSuccessfully);
+        };
+
+        window.Show();
+        Assert.True(window.SelectSectorAsync(sector).IsCompletedSuccessfully);
+        Assert.False(window.Dismiss());
+        Assert.True(window.IsDismissed);
+        Assert.Equal(1, closed);
+        Assert.Equal(1, actions);
+    });
+
+    [Theory]
+    [InlineData(ActionType.VolumeUp)]
+    [InlineData(ActionType.VolumeDown)]
+    [InlineData(ActionType.VolumeMute)]
+    public Task DirectMediaActionUsesTheRegistryWithoutDismissingTheDial(ActionType type) => OnStaAsync(async () =>
+    {
+        var executor = new MediaExecutor(type);
+        var services = new ServiceCollection();
+        services.AddSingleton(new ActionExecutorRegistry([executor], NullLogger<ActionExecutorRegistry>.Instance));
+        using var provider = services.BuildServiceProvider();
+        var window = new RadialMenuWindow(provider) { ShowActivated = false, Opacity = 0 };
+        var action = new OrbitAction { Type = type };
+        var sector = new RadialSector { ActionId = action.Id };
+        window.SetActionDetails([action]);
+        window.LoadMenu(new RadialMenu { Sectors = [sector] });
+        window.Show();
+        try
+        {
+            await window.SelectSectorAsync(sector);
+            Assert.Equal(1, executor.Executions);
+            Assert.False(window.IsDismissed);
+            Assert.True(window.IsVisible);
+        }
+        finally { window.Dismiss(); }
+    });
+
+    private sealed class MediaExecutor(ActionType type) : IActionExecutor
+    {
+        public ActionType SupportedType => type;
+        public int Executions { get; private set; }
+
+        public Task<ActionResult> ExecuteAsync(OrbitAction action, CancellationToken ct)
+        {
+            Executions++;
+            return Task.FromResult(ActionResult.Ok());
+        }
+    }
+
+    [Fact]
+    public Task CancelledCloseAllowsAnotherDismissal() => OnSta(() =>
+    {
+        var window = CreateWindow();
+        CancelEventHandler cancel = (_, e) => e.Cancel = true;
+        window.Closing += cancel;
+        window.Show();
+        Assert.False(window.Dismiss());
+        Assert.False(window.IsDismissed);
+        window.Closing -= cancel;
+        Assert.True(window.Dismiss());
+        Assert.True(window.IsDismissed);
+    });
+
+    private static RadialMenuWindow CreateWindow() => new(null!)
+    {
+        Left = -20000,
+        Top = -20000,
+        Opacity = 0,
+        ShowActivated = false
+    };
+
+    internal static Task OnSta(Action action) => OnStaAsync(() =>
+    {
+        action();
+        return Task.CompletedTask;
+    });
+
+    private static readonly Lazy<Task<System.Windows.Threading.Dispatcher>> StaDispatcher = new(StartSta);
+
+    internal static async Task OnStaAsync(Func<Task> action, TimeSpan? timeout = null)
+    {
+        var dispatcher = await StaDispatcher.Value.WaitAsync(TimeSpan.FromSeconds(15));
+        await dispatcher.InvokeAsync(action).Task.Unwrap().WaitAsync(timeout ?? TimeSpan.FromSeconds(15));
+    }
+
+    private static Task<System.Windows.Threading.Dispatcher> StartSta()
+    {
+        var initialized = new TaskCompletionSource<System.Windows.Threading.Dispatcher>(
+            TaskCreationOptions.RunContinuationsAsynchronously);
+        var thread = new Thread(() =>
+        {
+            try
+            {
+                var application = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
+                application.Resources.MergedDictionaries.Add(new ResourceDictionary
+                {
+                    Source = new Uri("pack://application:,,,/Orbit.App;component/Resources/Theme.xaml")
+                });
+                application.Resources.Add("BoolToVisibilityConverter", new Orbit.App.Converters.BoolToVisibilityConverter());
+                application.Resources.Add("StringToColorBrushConverter", new Orbit.App.Converters.StringToColorBrushConverter());
+                initialized.SetResult(application.Dispatcher);
+                System.Windows.Threading.Dispatcher.Run();
+            }
+            catch (Exception ex)
+            {
+                initialized.TrySetException(ex);
+            }
+        }) { IsBackground = true };
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.Start();
+        return initialized.Task;
+    }
+}
