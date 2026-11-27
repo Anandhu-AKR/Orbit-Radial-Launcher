@@ -19,6 +19,7 @@ public partial class SettingsViewModel : ObservableObject
     private readonly AppDiagnostics _diagnostics;
     private readonly IClipboardService _clipboard;
     private readonly ContextActionRegistry _contextActions;
+    private readonly IStartupService? _startupService;
     public ObservableCollection<ContextActionOption> ContextActions { get; } = [];
     [ObservableProperty] private ContextActionOption? _selectedContextAction;
 
@@ -50,7 +51,8 @@ public partial class SettingsViewModel : ObservableObject
     public SettingsViewModel(
         ISettingsRepository settingsRepo,
         INotificationService notificationService,
-        DatabaseBackup databaseBackup, AppHotkeys hotkeys, AppDiagnostics diagnostics, IClipboardService clipboard, ContextActionRegistry contextActions)
+        DatabaseBackup databaseBackup, AppHotkeys hotkeys, AppDiagnostics diagnostics, IClipboardService clipboard, ContextActionRegistry contextActions,
+        IStartupService? startupService = null)
     {
         _settingsRepo = settingsRepo;
         _notificationService = notificationService;
@@ -59,11 +61,16 @@ public partial class SettingsViewModel : ObservableObject
         _diagnostics = diagnostics;
         _clipboard = clipboard;
         _contextActions = contextActions;
+        _startupService = startupService;
     }
 
     public async Task LoadAsync()
     {
         Settings = await _settingsRepo.GetAsync();
+        if (_startupService != null && _startupService.IsStartupEnabled())
+        {
+            Settings.StartWithWindows = true;
+        }
         ContextActions.Clear();
         var hidden = (Settings.Glass.HiddenContextActions ?? []).ToHashSet(StringComparer.Ordinal);
         foreach (var group in _contextActions.GetConfigurableActions().GroupBy(action => action.SupportedContext))
@@ -120,6 +127,7 @@ public partial class SettingsViewModel : ObservableObject
             Settings.Glass.HiddenContextActions = ContextActions.Where(action => !action.IsShown).Select(action => action.Id).ToArray();
             Settings.Glass.ContextActionOrder = ContextActions.Select(action => action.Id).ToArray();
             await _settingsRepo.SaveAsync(Settings);
+            _startupService?.SetStartupEnabled(Settings.StartWithWindows);
             var failed = await _hotkeys.ApplyAsync(Settings);
             SaveStatus = failed.Count == 0 ? "Settings saved." :
                 "Settings saved. Windows could not register: " + string.Join(", ", failed.Select(binding => binding.DisplayString));

@@ -17,6 +17,7 @@ using System.Windows.Input;
 using System.Windows.Threading;
 using Xunit;
 using ModifierKeys = Orbit.Core.Models.ModifierKeys;
+using Orbit.Windows.Startup;
 
 namespace Orbit.App.Tests;
 
@@ -197,5 +198,71 @@ public class WindowsIntegrationTests
     {
         public Task InitializeAsync() => throw new InvalidOperationException("Database access in composition test.");
         public string GetConnectionString() => throw new InvalidOperationException("Database access in composition test.");
+    }
+
+    [Fact]
+    public void WindowsStartupServiceResolvesExecutablePathSafely()
+    {
+        var service = new WindowsStartupService();
+        var path = service.GetExecutablePath();
+        Assert.False(string.IsNullOrWhiteSpace(path));
+
+        var customPath = @"C:\Program Files\Orbit\Orbit.App.exe";
+        var customService = new WindowsStartupService(customExecutablePath: customPath);
+        Assert.Equal(customPath, customService.GetExecutablePath());
+    }
+
+    [Fact]
+    public Task SettingsViewModelLoadsAndSavesStartupPreference() => RadialLifecycleTests.OnStaAsync(async () =>
+    {
+        var registrations = new ServiceCollection().AddLogging();
+        Orbit.App.App.ConfigureServices(registrations, Dispatcher.CurrentDispatcher);
+        registrations.AddSingleton<IDatabaseService, UnavailableDatabase>();
+        var settings = new UserSettings { StartWithWindows = false };
+        var repo = new SyntheticSettingsRepo(settings);
+        var startup = new SyntheticStartupService { Enabled = true };
+        registrations.AddSingleton<ISettingsRepository>(repo);
+        registrations.AddSingleton<IRepository<HotkeyBinding>>(new SyntheticHotkeyBindingRepo());
+        registrations.AddSingleton<IStartupService>(startup);
+        registrations.AddSingleton<IClipboardService, SyntheticClipboard>();
+        using var services = registrations.BuildServiceProvider(new ServiceProviderOptions
+            { ValidateOnBuild = true, ValidateScopes = true });
+
+        var vm = services.GetRequiredService<SettingsViewModel>();
+
+        await vm.LoadAsync();
+        Assert.True(vm.Settings.StartWithWindows);
+
+        vm.Settings.StartWithWindows = false;
+        await vm.SaveSettingsCommand.ExecuteAsync(null);
+        Assert.False(startup.Enabled);
+
+        vm.Settings.StartWithWindows = true;
+        await vm.SaveSettingsCommand.ExecuteAsync(null);
+        Assert.True(startup.Enabled);
+    });
+
+    private sealed class SyntheticStartupService : IStartupService
+    {
+        public bool Enabled { get; set; }
+        public bool IsStartupEnabled() => Enabled;
+        public void SetStartupEnabled(bool enabled) => Enabled = enabled;
+        public string GetExecutablePath() => @"C:\Program Files\Orbit\Orbit.App.exe";
+    }
+
+    private sealed class SyntheticSettingsRepo(UserSettings initial) : ISettingsRepository
+    {
+        public UserSettings Current { get; set; } = initial;
+        public Task<UserSettings> GetAsync() => Task.FromResult(Current);
+        public Task SaveAsync(UserSettings value) { Current = value; return Task.CompletedTask; }
+    }
+
+    private sealed class SyntheticHotkeyBindingRepo : IRepository<HotkeyBinding>
+    {
+        public Task<HotkeyBinding?> GetByIdAsync(string id) => Task.FromResult<HotkeyBinding?>(null);
+        public Task<IReadOnlyList<HotkeyBinding>> GetAllAsync() => Task.FromResult<IReadOnlyList<HotkeyBinding>>([]);
+        public Task<bool> InsertAsync(HotkeyBinding entity) => Task.FromResult(true);
+        public Task<bool> UpdateAsync(HotkeyBinding entity) => Task.FromResult(true);
+        public Task<bool> DeleteAsync(string id) => Task.FromResult(true);
     }
 }

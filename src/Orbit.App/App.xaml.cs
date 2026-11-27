@@ -19,6 +19,7 @@ using Orbit.Windows.Clipboard;
 using Orbit.Windows.Context;
 using Orbit.Windows.Hotkeys;
 using Orbit.Windows.Processes;
+using Orbit.Windows.Startup;
 using Orbit.Windows.SystemActions;
 using Orbit.Windows.Windows;
 
@@ -105,7 +106,18 @@ public partial class App : Application
             _appLifetime.Token.ThrowIfCancellationRequested();
             SetupTrayIcon();
             await _host.Services.GetRequiredService<AppHotkeys>().StartAsync(settings, _appLifetime.Token);
-            if (!settings.StartMinimized && !(_sandbox && e.Args.Contains("--tray", StringComparer.Ordinal)))
+
+            if (settings.StartWithWindows && !_sandbox)
+            {
+                var startupService = _host.Services.GetService<IStartupService>();
+                startupService?.SetStartupEnabled(true);
+            }
+
+            bool isSilentLaunch = e.Args.Contains("--startup", StringComparer.OrdinalIgnoreCase)
+                || e.Args.Contains("--tray", StringComparer.OrdinalIgnoreCase)
+                || settings.StartMinimized;
+
+            if (!isSilentLaunch)
                 ShowMainWindow();
         }
         catch (OperationCanceledException) when (_exiting)
@@ -164,6 +176,7 @@ public partial class App : Application
         services.AddSingleton<WindowEnumerationService>();
         services.AddSingleton<WindowActivationService>();
         services.AddSingleton<PresetService>();
+        services.AddSingleton<IStartupService, WindowsStartupService>();
 
         // Context Engine
         services.AddSingleton<ForegroundCaptureService>();

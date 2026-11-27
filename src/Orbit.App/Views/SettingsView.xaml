@@ -7,6 +7,10 @@
                 <TextBlock Text="Application Settings" FontSize="16" FontWeight="Medium"
                            Foreground="{StaticResource TextPrimaryBrush}" Margin="0,0,0,20" />
 
+                <CheckBox Content="Start Orbit when Windows starts"
+                          IsChecked="{Binding Settings.StartWithWindows}"
+                          Foreground="{StaticResource TextPrimaryBrush}" Margin="0,0,0,12" />
+
                 <CheckBox Content="Minimize to system tray on window close"
                           IsChecked="{Binding Settings.MinimizeToTray}"
                           Foreground="{StaticResource TextPrimaryBrush}" Margin="0,0,0,12" />
