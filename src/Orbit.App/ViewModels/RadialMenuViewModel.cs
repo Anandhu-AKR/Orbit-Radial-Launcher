@@ -131,7 +131,7 @@ public partial class RadialMenuViewModel(
         if (SelectedSector is not { } sector) return;
         string? id = choice.Id;
         if (choice.Kind is AssignmentKind.Snippet or AssignmentKind.Application or AssignmentKind.PackagedApplication
-            or AssignmentKind.Bookmark or AssignmentKind.Favorite or AssignmentKind.Folder)
+            or AssignmentKind.Bookmark or AssignmentKind.Favorite or AssignmentKind.Folder or AssignmentKind.Website)
         {
             id = (await catalog.MaterializeAsync(choice))?.Id;
             choice = choice with { Kind = AssignmentKind.Action };

@@ -55,6 +55,8 @@ public partial class MainWindow : Window
         await Dispatcher.InvokeAsync(() => { }, System.Windows.Threading.DispatcherPriority.Loaded);
         if (mode == SectorEditMode.ChooseFolder)
             await RadialEditor.ChooseFolderAsync();
+        else if (mode == SectorEditMode.ChooseWebsite)
+            await RadialEditor.ChooseWebsiteAsync();
         else
             await RadialEditor.ChooseActionAsync();
     }

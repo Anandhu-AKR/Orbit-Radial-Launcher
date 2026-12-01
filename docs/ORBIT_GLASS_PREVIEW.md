@@ -1,5 +1,13 @@
 # Orbit Glass preview
 
+## Direct website links
+
+In preview 9, right-click a radial sector and choose **Assign website link…**. You can also select **Add website link…** from the sector action picker. Enter an address such as **mail.google.com**, give it an optional label such as **Gmail**, then select **Assign** and **Save Menu**.
+
+The sector opens the saved page in the Windows default browser. Bare addresses use HTTPS. Full HTTP and HTTPS links retain their path, query and fragment. The link appears in **Actions** for reuse and editing, including the optional browser override.
+
+Debug and Release each passed 114 tests. The published Windows sandbox rejected a file URL, saved a link through the sector picker with the default-browser setting, and opened the exact synthetic URL from that sector with an isolated Chrome profile.
+
 ## Applications picker
 
 In preview 8, **Applications → All Apps** opens with search ready. Exact and prefix name matches appear first. Use **All**, **Running**, **Recent**, or **Pinned** to narrow the list. Press **↑** or **↓** to select while the search field stays focused, then press **Enter**. You can also double-click a result or click **Open**. For a running window, the button reads **Switch to**.

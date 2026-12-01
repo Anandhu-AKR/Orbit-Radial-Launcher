@@ -6,7 +6,7 @@ using Orbit.Windows.Processes;
 
 namespace Orbit.App.ViewModels;
 
-public enum AssignmentKind { Action, Snippet, Workflow, Submenu, Application, Bookmark, Favorite, PackagedApplication, Folder }
+public enum AssignmentKind { Action, Snippet, Workflow, Submenu, Application, Bookmark, Favorite, PackagedApplication, Folder, Website }
 
 public sealed record ActionAssignment(string Id, string Name, AssignmentKind Kind,
     string Category, string Icon, string Description)
@@ -72,6 +72,34 @@ public sealed class ActionCatalog(
         };
     }
 
+    internal static ActionAssignment? CreateWebsiteAssignment(string address, string label, out string? error)
+    {
+        var target = address.Trim();
+        if (target.Length == 0 || target.Any(char.IsWhiteSpace) || target.StartsWith('/') || target.Contains('\\'))
+        {
+            error = "Enter a website address, such as mail.google.com.";
+            return null;
+        }
+
+        if (!target.Contains("://", StringComparison.Ordinal))
+            target = "https://" + target;
+
+        error = ActionConfiguration.Validate(ActionType.OpenWebsite, target, "");
+        if (error != null) return null;
+
+        var uri = new Uri(target, UriKind.Absolute);
+        label = label.Trim();
+        if (label.Length > 120 || label.Any(char.IsControl))
+        {
+            error = "Use a label of up to 120 characters.";
+            return null;
+        }
+
+        if (label.Length == 0) label = uri.IdnHost[..Math.Min(120, uri.IdnHost.Length)];
+        return new ActionAssignment(target, label, AssignmentKind.Website,
+            ActionConfiguration.Category(ActionType.OpenWebsite), "\uE774", "Open in the default browser.");
+    }
+
     internal async Task<OrbitAction?> MaterializeAsync(ActionAssignment choice)
     {
         var kind = choice.Kind;
@@ -84,11 +112,15 @@ public sealed class ActionCatalog(
             AssignmentKind.Application => ActionType.LaunchApplication,
             AssignmentKind.PackagedApplication => ActionType.LaunchPackagedApplication,
             AssignmentKind.Folder => ActionType.OpenFolder,
+            AssignmentKind.Website => ActionType.OpenWebsite,
             _ => throw new ArgumentOutOfRangeException(nameof(choice))
         };
+        if (kind == AssignmentKind.Website && ActionConfiguration.Validate(type, id, "") != null) return null;
         var existing = (await actions.GetAllAsync()).FirstOrDefault(action =>
             action.Type == type && action.IsEnabled &&
-            string.Equals(action.Target, id, kind == AssignmentKind.Folder ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal));
+            string.Equals(action.Target, id, kind == AssignmentKind.Folder ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal) &&
+            (kind != AssignmentKind.Website || action.Name == choice.Name &&
+                action.BrowserExecutable.Length == 0 && action.Arguments.Length == 0));
         if (existing != null) return existing;
         if (kind == AssignmentKind.Snippet)
         {

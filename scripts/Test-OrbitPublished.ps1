@@ -40,7 +40,7 @@ function Find-Window([string]$Title) {
         }
         if ($window.Current.Name -eq $Title) { return $window }
     }
-    if ($Title -notin @('Choose an action','Create action','Orbit Volume','Orbit Microphone','Choose a folder or drive to pin','Choose a folder or drive for this sector')) { return }
+    if ($Title -notin @('Choose an action','Create action','Assign website link','Orbit Volume','Orbit Microphone','Choose a folder or drive to pin','Choose a folder or drive for this sector')) { return }
     $name = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::NameProperty, $Title)
     $kind = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::ControlTypeProperty,
         [Windows.Automation.ControlType]::Window)
@@ -290,19 +290,61 @@ function Test-Website($Dashboard) {
         throw 'Chrome is unavailable for the isolated browser fixture.'
     }
     $fixtureName = "Orbit-browser-$($fixture.ToString('N'))"
-    $profile = Join-Path ([IO.Path]::GetFullPath($BuildRoot)) $fixtureName
+    $profile = Join-Path ([IO.Path]::GetTempPath()) $fixtureName
     $listener = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback, 0)
     $listener.Start()
     try {
         $path = "/$fixtureName"
         $url = "http://127.0.0.1:$($listener.LocalEndpoint.Port)$path"
-        $browserArguments = '--user-data-dir="{0}" --no-first-run --no-default-browser-check --disable-background-networking --disable-extensions --disable-sync --disable-background-mode --no-proxy-server' -f $profile
+        $browserArguments = '--user-data-dir="{0}" --no-first-run --no-default-browser-check --disable-background-networking --disable-extensions --disable-sync --disable-background-mode --disable-gpu --renderer-process-limit=2 --no-proxy-server' -f $profile
         Navigate $Dashboard 'RadialMenu' 'Orbit.Radial.Sectors'
         Set-RadialSector $Dashboard 3
-        New-InlineAction $Dashboard 'Orbit browser fixture' 'Open website' $url $browser $browserArguments
-        Invoke-Control $Dashboard 'Orbit.Radial.Save'
+        $choose = Wait-For 'choose a sector action' { Find-Control $Dashboard 'Orbit.Radial.Choose' }
+        Send-OwnedKeys $Dashboard @(0x20) $choose
+        $picker = Wait-For 'sector action picker' { Find-Window 'Choose an action' }
+        $add = Wait-For 'add website link inside the action picker' { Find-Control $picker 'Orbit.Picker.AddWebsite' }
+        Send-OwnedKeys $picker @(0x20) $add
+        $web = Wait-For 'direct website link dialog' { Find-Window 'Assign website link' }
+        Set-Field $web 'Orbit.Website.Address' 'file:///C:/fixture.txt'
+        $assign = Find-Control $web 'Orbit.Website.Assign'
+        Send-OwnedKeys $web @(0x20) $assign
+        $null = Wait-For 'validation rejects unsupported links' {
+            $error = Find-Control $web 'Orbit.Website.Validation'
+            $error -and $error.Current.Name -like '*HTTP or HTTPS*'
+        }
+        Set-Field $web 'Orbit.Website.Address' $url
+        Set-Field $web 'Orbit.Website.Label' 'Orbit browser fixture'
+        Send-OwnedKeys $web @(0x20) $assign
+        $save = Wait-For 'radial editor ready after assigning website' {
+            $button = Find-Control $Dashboard 'Orbit.Radial.Save'
+            if ($button -and $button.Current.IsEnabled) { $button }
+        }
+        Send-OwnedKeys $Dashboard @(0x20) $save
         Wait-Status $Dashboard 'Orbit.Radial.Status' 'Menu saved.'
-        Invoke-Control $Dashboard 'Orbit.OpenRadial'
+
+        Navigate $Dashboard 'Actions' 'Orbit.Action.Status'
+        $search = Wait-For 'saved action search' { Find-Named $Dashboard 'Search actions' }
+        $search.GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).SetValue('Orbit browser fixture')
+        $savedActions = Wait-For 'saved actions list' { Find-Named $Dashboard 'Saved actions' }
+        $listItem = [Windows.Automation.PropertyCondition]::new(
+            [Windows.Automation.AutomationElement]::ControlTypeProperty, [Windows.Automation.ControlType]::ListItem)
+        $link = Wait-For 'website created as a saved action' {
+            $savedActions.FindFirst([Windows.Automation.TreeScope]::Children, $listItem)
+        }
+        $link.GetCurrentPattern([Windows.Automation.SelectionItemPattern]::Pattern).Select()
+        $target = Wait-For 'saved website address' { Find-Control $Dashboard 'Orbit.Action.Target' }
+        if ($target.GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).Current.Value -ne $url) {
+            throw 'The directly assigned website did not preserve the requested URL.'
+        }
+        $defaultBrowser = Wait-For 'optional browser override' { Find-Control $Dashboard 'Orbit.Action.Browser' }
+        if ($defaultBrowser.GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).Current.Value -ne '') {
+            throw 'The new website unexpectedly overrode the Windows default browser.'
+        }
+        Set-Field $Dashboard 'Orbit.Action.Browser' $browser
+        Set-Field $Dashboard 'Orbit.Action.BrowserArguments' $browserArguments
+        Invoke-Control $Dashboard 'Orbit.Action.Save'
+        Wait-Status $Dashboard 'Orbit.Action.Status' 'Action saved.'
+        Show-DialForPinnedTest $Dashboard
         $radial = Wait-For 'radial website action' { Find-Window 'Orbit Radial Menu' }
         Invoke-Sector $radial 3
         $expires = [DateTime]::UtcNow.AddSeconds(18)
@@ -315,16 +357,26 @@ function Test-Website($Dashboard) {
             try {
                 $stream = $client.GetStream()
                 $stream.ReadTimeout = 1500
-                $reader = [IO.StreamReader]::new($stream, [Text.Encoding]::ASCII, $false, 1024, $true)
-                try { $request = $reader.ReadLine() }
+                $buffer = [byte[]]::new(4096)
+                $length = 0
+                $lineEnd = -1
+                try {
+                    while ($lineEnd -lt 0 -and $length -lt $buffer.Length) {
+                        $received = $stream.Read($buffer, $length, $buffer.Length - $length)
+                        if ($received -eq 0) { break }
+                        $length += $received
+                        $lineEnd = [Array]::IndexOf($buffer, [byte]10, 0, $length)
+                    }
+                }
                 catch [IO.IOException] { continue }
-                finally { $reader.Dispose() }
+                if ($lineEnd -lt 0) { continue }
+                $request = [Text.Encoding]::ASCII.GetString($buffer, 0, $lineEnd).TrimEnd([char]13)
                 if ($request -notmatch ('^GET ' + [regex]::Escape($path) + ' HTTP/1\.[01]$')) { continue }
                 $body = 'Orbit browser fixture'
                 $response = "HTTP/1.1 200 OK`r`nContent-Type: text/plain`r`nContent-Length: $($body.Length)`r`nConnection: close`r`n`r`n$body"
                 $bytes = [Text.Encoding]::ASCII.GetBytes($response)
                 $stream.Write($bytes, 0, $bytes.Length)
-                'PASS D: saved website sector opened its exact loopback URL in a dedicated Chrome profile'
+                'PASS directly assigned website sector opened its exact loopback URL in a dedicated Chrome profile'
                 return
             } finally { $client.Dispose() }
         }

@@ -267,6 +267,40 @@ public sealed class AssignmentTests
         Assert.False(await snippets.DeleteAsync(snippet.Id));
     });
 
+    [Theory]
+    [InlineData(" mail.google.com/mail/u/0 ", "Gmail", "https://mail.google.com/mail/u/0", "Gmail")]
+    [InlineData("https://example.com/path?mode=view#notes", "", "https://example.com/path?mode=view#notes", "example.com")]
+    [InlineData("http://127.0.0.1:9000/","Local","http://127.0.0.1:9000/","Local")]
+    [InlineData("http://user:pass@example.com", "", null, null)]
+    [InlineData("file:///C:/fixture.txt", "", null, null)]
+    [InlineData("javascript:alert(1)", "", null, null)]
+    [InlineData("", "", null, null)]
+    public void DirectWebsiteChoiceValidatesAndKeepsTheExactDestination(string address, string label, string? url, string? name)
+    {
+        var choice = ActionCatalog.CreateWebsiteAssignment(address, label, out var error);
+        Assert.Equal(url, choice?.Id);
+        Assert.Equal(name, choice?.Name);
+        Assert.Equal(url == null, error != null);
+    }
+
+    [Fact]
+    public Task DirectWebsiteMaterializesAnOrdinaryActionUsingTheDefaultBrowser() => InDatabase(async database =>
+    {
+        var actions = new ActionRepository(database);
+        var catalog = new ActionCatalog(actions, null!, null!, null!, null!);
+        var choice = Assert.IsType<ActionAssignment>(ActionCatalog.CreateWebsiteAssignment("https://example.com/route", "Example", out _));
+        await actions.InsertAsync(new OrbitAction
+        {
+            Name = choice.Name, Type = ActionType.OpenWebsite, Target = choice.Id, BrowserExecutable = @"C:\custom\browser.exe"
+        });
+        var action = Assert.IsType<OrbitAction>(await catalog.MaterializeAsync(choice));
+        Assert.Equal(ActionType.OpenWebsite, action.Type);
+        Assert.Equal("https://example.com/route", action.Target);
+        Assert.Empty(action.BrowserExecutable);
+        Assert.Empty(action.Arguments);
+        Assert.Equal(action.Id, (await catalog.MaterializeAsync(choice))!.Id);
+    });
+
     [Fact]
     public Task FolderChoiceCreatesAReusableActionForTheSavedMenu() => InDatabase(async database =>
     {

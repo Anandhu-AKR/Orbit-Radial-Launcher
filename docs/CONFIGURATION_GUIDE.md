@@ -1,5 +1,9 @@
 # Configure Orbit
 
+## Assign a website link
+
+Right-click a dial sector and choose **Assign website link…**, or use **Add website link…** inside the sector action picker. Enter the address and an optional sector label, then select **Assign** and **Save Menu**. For Gmail, use **mail.google.com** as the address and **Gmail** as the label. The saved sector opens that address in the Windows default browser.
+
 ## Assign a radial sector
 
 1. Open **Radial Menu**, select a saved menu, then select a sector in the list or circular preview. Clicking an empty preview sector opens the picker.

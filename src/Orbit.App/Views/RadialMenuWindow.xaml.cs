@@ -123,6 +123,7 @@ public partial class RadialMenuWindow : OverlayWindow
         if (!CanInteract || _selecting || _glass.LockMenus || _contextSnapshot != null) return;
         var menu = new ContextMenu();
         Add(sector.HasAssignment ? "Replace action…" : "Assign action…", SectorEditMode.ChooseAction);
+        Add("Assign website link…", SectorEditMode.ChooseWebsite);
         Add("Assign folder or drive…", SectorEditMode.ChooseFolder);
         Add("Edit sector in menu editor", SectorEditMode.Editor);
         menu.PlacementTarget = RadialControl;

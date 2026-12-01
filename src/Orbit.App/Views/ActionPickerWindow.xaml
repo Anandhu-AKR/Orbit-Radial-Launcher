@@ -9,9 +9,12 @@
             <TextBlock Text="Search by name or description" Margin="0,0,0,4" />
             <TextBox x:Name="SearchBox" Style="{StaticResource OrbitTextBox}" TextChanged="FilterChanged"
                      AutomationProperties.Name="Search assignable actions" Margin="0,0,0,8" />
-            <Button x:Name="FolderAction" Content="Add folder or drive…" Click="Folder_Click"
-                    AutomationProperties.AutomationId="Orbit.Picker.AddFolder" Visibility="Collapsed"
-                    Style="{StaticResource SubtleButton}" HorizontalAlignment="Left" Margin="0,0,0,8"/>
+            <WrapPanel x:Name="DirectActions" Visibility="Collapsed" Margin="0,0,0,8">
+                <Button Content="Add website link…" Click="Website_Click"
+                        AutomationProperties.AutomationId="Orbit.Picker.AddWebsite" Style="{StaticResource SubtleButton}"/>
+                <Button Content="Add folder or drive…" Click="Folder_Click"
+                        AutomationProperties.AutomationId="Orbit.Picker.AddFolder" Style="{StaticResource SubtleButton}" Margin="6,0,0,0"/>
+            </WrapPanel>
             <ComboBox x:Name="Categories" SelectionChanged="FilterChanged"
                       AutomationProperties.Name="Action category" Margin="0,0,0,12" />
         </StackPanel>

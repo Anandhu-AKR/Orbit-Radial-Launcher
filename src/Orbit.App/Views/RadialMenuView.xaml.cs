@@ -6,7 +6,7 @@ using Orbit.Core.Models;
 
 namespace Orbit.App.Views;
 
-internal enum SectorEditMode { Editor, ChooseAction, ChooseFolder }
+internal enum SectorEditMode { Editor, ChooseAction, ChooseFolder, ChooseWebsite }
 
 public partial class RadialMenuView : UserControl
 {
@@ -71,7 +71,7 @@ public partial class RadialMenuView : UserControl
         {
             var options = await vm.GetAssignmentsAsync();
             if (!ReferenceEquals(vm.SelectedSector, sector) || !IsVisible) return;
-            var picker = new ActionPickerWindow(options, allowFolder: true) { Owner = Window.GetWindow(this) };
+            var picker = new ActionPickerWindow(options, allowDirectActions: true) { Owner = Window.GetWindow(this) };
             if (picker.ShowDialog() == true && picker.Selection is { } selection)
                 await vm.AssignAsync(selection);
         }
@@ -82,18 +82,24 @@ public partial class RadialMenuView : UserControl
         finally { _openingAssignment = false; }
     }
 
-    internal async Task ChooseFolderAsync()
+    internal Task ChooseFolderAsync() => ChooseDirectAsync(ActionPickerWindow.ChooseFolder);
+
+    internal Task ChooseWebsiteAsync() => ChooseDirectAsync(WebsiteLinkWindow.Choose);
+
+    private async Task ChooseDirectAsync(Func<Window, ActionAssignment?> choose)
     {
         if (_openingAssignment || _viewModel is not { SelectedSector: { } sector, CanEdit: true } vm ||
             Window.GetWindow(this) is not { } owner) return;
         _openingAssignment = true;
         try
         {
-            if (ActionPickerWindow.ChooseFolder(owner) is { } folder && ReferenceEquals(sector, vm.SelectedSector))
-                await vm.AssignAsync(folder);
+            if (choose(owner) is { } assignment && ReferenceEquals(sector, vm.SelectedSector))
+                await vm.AssignAsync(assignment);
         }
         finally { _openingAssignment = false; }
     }
+
+    private async void Website_Click(object sender, RoutedEventArgs e) => await ChooseWebsiteAsync();
 
     private async void Folder_Click(object sender, RoutedEventArgs e) => await ChooseFolderAsync();
 

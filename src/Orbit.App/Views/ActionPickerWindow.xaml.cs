@@ -10,11 +10,11 @@ public partial class ActionPickerWindow : Window
     private readonly IReadOnlyList<ActionAssignment> _items;
     public ActionAssignment? Selection { get; private set; }
 
-    public ActionPickerWindow(IReadOnlyList<ActionAssignment> items, bool allowFolder = false)
+    public ActionPickerWindow(IReadOnlyList<ActionAssignment> items, bool allowDirectActions = false)
     {
         _items = items;
         InitializeComponent();
-        FolderAction.Visibility = allowFolder ? Visibility.Visible : Visibility.Collapsed;
+        DirectActions.Visibility = allowDirectActions ? Visibility.Visible : Visibility.Collapsed;
         Categories.ItemsSource = items.Select(item => item.Category).Distinct().Order().Prepend("All categories");
         Categories.SelectedIndex = 0;
         Loaded += (_, _) => SearchBox.Focus();
@@ -45,6 +45,13 @@ public partial class ActionPickerWindow : Window
     {
         if (ChooseFolder(this) is not { } folder) return;
         Selection = folder;
+        DialogResult = true;
+    }
+
+    private void Website_Click(object sender, RoutedEventArgs e)
+    {
+        if (WebsiteLinkWindow.Choose(this) is not { } website) return;
+        Selection = website;
         DialogResult = true;
     }
 

@@ -163,6 +163,8 @@
                                     AutomationProperties.AutomationId="Orbit.Radial.Choose" Margin="0,0,8,4" />
                             <Button Content="Create action" Click="CreateAction_Click" Style="{StaticResource SubtleButton}"
                                     AutomationProperties.AutomationId="Orbit.Radial.CreateAction" Margin="0,0,8,4" />
+                            <Button Content="Add website link…" Click="Website_Click" Style="{StaticResource SubtleButton}"
+                                    AutomationProperties.AutomationId="Orbit.Radial.AddWebsite" Margin="0,0,8,4" />
                             <Button Content="Add folder or drive…" Click="Folder_Click" Style="{StaticResource SubtleButton}"
                                     AutomationProperties.AutomationId="Orbit.Radial.AddFolder" Margin="0,0,8,4" />
                             <Button Content="Clear assignment" Command="{Binding ClearAssignmentCommand}" Style="{StaticResource SubtleButton}" Margin="0,0,0,4" />
