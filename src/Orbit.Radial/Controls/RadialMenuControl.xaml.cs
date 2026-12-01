@@ -32,7 +32,7 @@ public partial class RadialMenuControl : UserControl
     private readonly RotateTransform _sectorRotation = new(0, Center.X, Center.Y);
     private readonly List<(Point Origin, TranslateTransform Translation)> _orbitingLabels = [];
     private readonly WheelNotches _rotationWheel = new();
-    private double _targetAngle;
+    private int _queuedRotation;
     private int _rotationVersion;
 
     private static readonly DependencyProperty RotationAngleProperty = DependencyProperty.Register(
@@ -50,6 +50,7 @@ public partial class RadialMenuControl : UserControl
     public bool AllowEditing { get; set; } = true;
     public bool WheelRotationEnabled { get; set; }
     public bool AnimateRotation { get; set; } = true;
+    internal bool IsRotating { get; private set; }
 
     public RadialMenuControl()
     {
@@ -300,40 +301,62 @@ public partial class RadialMenuControl : UserControl
         var steps = _rotationWheel.Add(delta);
         if (steps == 0) return;
 
-        var current = RotationAngle;
         var sweep = 360d / menu.SectorCount;
-        _targetAngle = Math.Clamp(_targetAngle - steps * sweep, current - 360, current + 360);
         if (!AnimateRotation || !SystemParameters.ClientAreaAnimation)
         {
-            SetRotation(_targetAngle);
+            SetRotation(RotationAngle - steps * sweep);
             return;
         }
 
-        var version = ++_rotationVersion;
-        var finish = _targetAngle;
-        var animation = new DoubleAnimation(current, finish, TimeSpan.FromMilliseconds(Math.Clamp(_glass.AnimationMs, 90, 240)))
+        if (IsRotating)
         {
-            EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }
+            _queuedRotation = Math.Clamp(_queuedRotation + steps, -1, 1);
+            return;
+        }
+
+        var direction = Math.Sign(steps);
+        _queuedRotation = Math.Clamp(steps - direction, -1, 1);
+        AnimateRotationStep(direction, sweep);
+    }
+
+    private void AnimateRotationStep(int direction, double sweep)
+    {
+        IsRotating = true;
+        var version = ++_rotationVersion;
+        var current = RotationAngle;
+        var finish = current - direction * sweep;
+        var milliseconds = Math.Clamp(260 + _glass.AnimationMs + sweep * 0.8, 380, 580);
+        var animation = new DoubleAnimation(current, finish, TimeSpan.FromMilliseconds(milliseconds))
+        {
+            EasingFunction = new SineEase { EasingMode = EasingMode.EaseInOut }
         };
         animation.Completed += (_, _) =>
         {
-            if (version == _rotationVersion) SetRotation(finish);
+            if (version != _rotationVersion) return;
+            var queued = _queuedRotation;
+            SetRotation(finish);
+            if (queued != 0) AnimateRotationStep(queued, sweep);
         };
         BeginAnimation(RotationAngleProperty, animation, HandoffBehavior.SnapshotAndReplace);
     }
 
     private void FreezeRotationAtPointer(object sender, MouseButtonEventArgs e)
     {
-        if (e.ChangedButton is MouseButton.Left or MouseButton.Right &&
-            RotationAngle != _targetAngle && Hit(e.GetPosition(this)) >= 0)
+        if (IsRotating && e.ChangedButton is MouseButton.Left or MouseButton.Right && Hit(e.GetPosition(this)) >= 0)
             SetRotation(RotationAngle);
+    }
+
+    private void StopRotation()
+    {
+        if (IsRotating) SetRotation(RotationAngle);
     }
 
     private void SetRotation(double angle)
     {
         _rotationVersion++;
-        _targetAngle = angle % 360;
-        SetValue(RotationAngleProperty, _targetAngle);
+        IsRotating = false;
+        _queuedRotation = 0;
+        SetValue(RotationAngleProperty, angle % 360);
         BeginAnimation(RotationAngleProperty, null);
     }
 
@@ -405,6 +428,7 @@ public partial class RadialMenuControl : UserControl
 
     public void SelectFirst()
     {
+        StopRotation();
         _hoveredIndex = -1;
         MoveSelection(1);
     }
@@ -412,6 +436,7 @@ public partial class RadialMenuControl : UserControl
     public void MoveSelection(int direction)
     {
         if (_sectorPaths.Count == 0) return;
+        StopRotation();
         int index = _hoveredIndex < 0 && direction < 0 ? 0 : _hoveredIndex;
         for (int attempt = 0; attempt < _sectorPaths.Count; attempt++)
         {
@@ -425,6 +450,7 @@ public partial class RadialMenuControl : UserControl
 
     public void SelectHighlighted()
     {
+        StopRotation();
         if (_hoveredIndex >= 0 && _hoveredIndex < _sectorPaths.Count &&
             _sectorPaths[_hoveredIndex].Tag is RadialSector { IsEnabled: true } sector)
             SectorSelected?.Invoke(this, sector);
@@ -432,6 +458,7 @@ public partial class RadialMenuControl : UserControl
 
     public bool SelectAtPointer()
     {
+        StopRotation();
         var index = Hit(Mouse.GetPosition(this));
         if (index < 0 || _sectorPaths[index].Tag is not RadialSector { IsEnabled: true } sector ||
             (!_contextual && !sector.HasAssignment)) return false;

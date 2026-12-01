@@ -113,6 +113,51 @@ public class RadialLifecycleTests
     });
 
     [Fact]
+    public Task AnimatedWheelRotationPacesRapidInputAndStopsQueueWhenChoosing() => OnStaAsync(async () =>
+    {
+        var dial = new RadialMenuControl();
+        var menu = new RadialMenu { SectorCount = 8 };
+        for (var i = 0; i < menu.SectorCount; i++)
+            menu.Sectors.Add(new RadialSector { Index = i, Label = $"Action {i}", ActionId = $"action-{i}" });
+        dial.SetMenu(menu);
+        var host = new Window { Content = dial, ShowActivated = false, Opacity = 0, ShowInTaskbar = false,
+            Left = -20000, Top = -20000 };
+        host.Show();
+
+        try
+        {
+            var canvas = Assert.IsType<Canvas>(dial.FindName("SectorsCanvas"));
+            var first = canvas.Children.OfType<System.Windows.Shapes.Path>().First();
+            var rotation = Assert.IsType<RotateTransform>(first.RenderTransform);
+            var elapsed = System.Diagnostics.Stopwatch.StartNew();
+            dial.RotateWheel(120);
+            if (!SystemParameters.ClientAreaAnimation)
+            {
+                Assert.Equal(-45, rotation.Angle);
+                Assert.False(dial.IsRotating);
+                return;
+            }
+
+            for (var i = 0; i < 8; i++) dial.RotateWheel(120);
+            Assert.True(dial.IsRotating);
+            while (dial.IsRotating && elapsed.Elapsed < TimeSpan.FromSeconds(4))
+                await Task.Delay(20);
+
+            Assert.False(dial.IsRotating);
+            Assert.Equal(-90, rotation.Angle);
+            Assert.True(elapsed.Elapsed >= TimeSpan.FromMilliseconds(700));
+
+            dial.RotateWheel(240);
+            dial.SelectFirst();
+            Assert.False(dial.IsRotating);
+            var settled = rotation.Angle;
+            await Task.Delay(500);
+            Assert.Equal(settled, rotation.Angle);
+        }
+        finally { host.Close(); }
+    });
+
+    [Fact]
     public Task ContextHubSwitchesToTheResolvedRegularMenuAndBackWithoutDismissing() => OnSta(() =>
     {
         var window = CreateWindow();

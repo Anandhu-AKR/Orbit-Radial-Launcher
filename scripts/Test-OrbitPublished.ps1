@@ -58,8 +58,8 @@ function Wait-For([string]$Label, [scriptblock]$Check) {
     do {
         if ($app.HasExited) { throw "Sandbox exited during $Label with code $($app.ExitCode)." }
         try {
-            $value = & $Check
-            if ($value) { return $value }
+            $checkResult = & $Check
+            if ($checkResult) { return $checkResult }
         } catch [Windows.Automation.ElementNotAvailableException] {}
         Start-Sleep -Milliseconds 100
     } while ([DateTime]::UtcNow -lt $expiry)
