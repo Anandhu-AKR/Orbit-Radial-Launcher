@@ -1,7 +1,7 @@
 [CmdletBinding()]
 param([string]$BuildRoot = 'B:\CUSTOM TOOLS\Orbit builds', [switch]$VerifyNotepadLaunch, [switch]$VerifyCustomShortcut,
     [switch]$VerifyAssignments, [switch]$SoftwareRendering, [switch]$VerifyWebsite, [string]$PreviousExecutable,
-    [switch]$VerifyGlass, [switch]$VerifyDial, [switch]$VerifyPinnedDial, [switch]$VerifyLocationPins, [switch]$VerifySectorLocation, [switch]$VerifyContextSettings, [string]$Executable, [string]$ScreenshotDirectory)
+    [switch]$VerifyGlass, [switch]$VerifyDial, [switch]$VerifyPinnedDial, [switch]$VerifyLocationPins, [switch]$VerifySectorLocation, [switch]$VerifyContextSettings, [switch]$VerifyRotation, [string]$Executable, [string]$ScreenshotDirectory)
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName UIAutomationClient,UIAutomationTypes
 Add-Type @"
@@ -16,6 +16,7 @@ public static class OrbitSmokeNative {
     public static IntPtr WindowAt(int x, int y) { return WindowFromPoint(new Point { X = x, Y = y }); }
     [DllImport("user32.dll")] public static extern IntPtr SetThreadDpiAwarenessContext(IntPtr context);
     [DllImport("user32.dll")] public static extern void mouse_event(uint flags, uint dx, uint dy, uint data, UIntPtr extra);
+    public static void Wheel(int delta) { mouse_event(0x800, 0, 0, unchecked((uint)delta), UIntPtr.Zero); }
     [DllImport("user32.dll")] public static extern int CountClipboardFormats();
     [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(IntPtr hwnd, out uint processId);
     [DllImport("user32.dll")] private static extern bool PostMessage(IntPtr hwnd, uint message, IntPtr wParam, IntPtr lParam);
@@ -28,7 +29,7 @@ public static class OrbitSmokeNative {
     }
 }
 "@
-if ($VerifyGlass -or $VerifyDial -or $VerifyPinnedDial -or $VerifySectorLocation -or $VerifyContextSettings) { $null = [OrbitSmokeNative]::SetThreadDpiAwarenessContext([IntPtr](-4)) }
+if ($VerifyGlass -or $VerifyDial -or $VerifyPinnedDial -or $VerifySectorLocation -or $VerifyContextSettings -or $VerifyRotation) { $null = [OrbitSmokeNative]::SetThreadDpiAwarenessContext([IntPtr](-4)) }
 
 function Find-Window([string]$Title) {
     $condition = [Windows.Automation.PropertyCondition]::new(
@@ -1009,6 +1010,64 @@ function Move-OverDialSector($Dial, [int]$Index, [int]$Count) {
     $null = [OrbitSmokeNative]::SetCursorPos($x, $y)
 }
 
+function Send-DialWheel($Dial, [int]$Delta) {
+    if ($Dial.Current.ProcessId -ne $app.Id) { throw 'The dial is not owned by the sandbox.' }
+    Add-Type -AssemblyName System.Windows.Forms
+    $point = [Windows.Forms.Cursor]::Position
+    if ([OrbitSmokeNative]::WindowAt($point.X, $point.Y) -ne [IntPtr]$Dial.Current.NativeWindowHandle) {
+        throw 'Refusing to scroll outside the sandbox dial.'
+    }
+    [OrbitSmokeNative]::Wheel($Delta)
+}
+
+function Click-DialSectorAtPointer($Dial) {
+    if ($Dial.Current.ProcessId -ne $app.Id) { throw 'The dial is not owned by the sandbox.' }
+    $point = [Windows.Forms.Cursor]::Position
+    if ([OrbitSmokeNative]::WindowAt($point.X, $point.Y) -ne [IntPtr]$Dial.Current.NativeWindowHandle) {
+        throw 'Refusing to click outside the sandbox dial.'
+    }
+    [OrbitSmokeNative]::mouse_event(0x2, 0, 0, 0, [UIntPtr]::Zero)
+    [OrbitSmokeNative]::mouse_event(0x4, 0, 0, 0, [UIntPtr]::Zero)
+}
+
+function Test-DialRotation($Dashboard) {
+    Show-DialForPinnedTest $Dashboard
+    $dial = Wait-For 'main dial for rotation' { Find-Window 'Orbit Radial Menu' }
+    Move-OverDialSector $dial 0 8
+    Wait-Status $dial 'Orbit.Radial.Highlight' 'Applications'
+    Send-DialWheel $dial 120
+    try { Wait-Status $dial 'Orbit.Radial.Highlight' 'Volume' }
+    catch {
+        Write-Host "Dial highlight after wheel: $((Find-Control $dial 'Orbit.Radial.Highlight').Current.Name)"
+        Save-GlassCapture $dial $Dashboard 'radial-rotation-diagnostic'
+        throw
+    }
+    Move-OverDialSector $dial 7 8
+    Wait-Status $dial 'Orbit.Radial.Highlight' 'Applications'
+    if ($ScreenshotDirectory) {
+        $null = New-Item -ItemType Directory -Path $ScreenshotDirectory -Force
+        Save-GlassCapture $dial $Dashboard 'radial-rotated'
+    }
+    Click-DialSectorAtPointer $dial
+    $null = Wait-For 'rotated Applications sector opened the right submenu' { Find-Named $dial 'All Apps' }
+    $pin = Wait-For 'pin sector in the Applications outer ring' { Find-Control $dial 'Orbit.Radial.Pin.0' }
+    $before = $pin.Current.BoundingRectangle
+    Move-OverDialSector $dial 0 4
+    Wait-Status $dial 'Orbit.Radial.Highlight' 'All Apps'
+    Send-DialWheel $dial 120
+    $null = Wait-For 'outer ring moved with the Applications submenu' {
+        $bounds = $pin.Current.BoundingRectangle
+        $bounds.Left -lt $before.Left - 40 -and $bounds.Top -gt $before.Top + 40
+    }
+    Wait-Status $dial 'Orbit.Radial.Highlight' 'Running windows'
+    Move-OverDialSector $dial 3 4
+    Wait-Status $dial 'Orbit.Radial.Highlight' 'All Apps'
+    Click-DialSectorAtPointer $dial
+    $apps = Wait-For 'rotated All Apps sector opened the application picker' { Find-Window 'Orbit All Applications' }
+    Send-OwnedKeys $apps @(0x1B)
+    'PASS wheel rotation on the main dial and Applications submenu, including the outer ring and pointer clicks after rotation'
+}
+
 function Test-ContextSettings($Dashboard, [string]$SandboxId) {
     Navigate $Dashboard 'Settings' 'Orbit.Exit'
     $record = Wait-For 'App Switcher recorder' { Find-Control $Dashboard 'Orbit.Settings.RecordSwitcher' }
@@ -1087,6 +1146,21 @@ function Test-ContextSettings($Dashboard, [string]$SandboxId) {
     if (Find-Named $dial 'Copy File Paths') { throw 'The contextual dial displayed a disabled action.' }
     Move-OverDialSector $dial 0 6
     Wait-Status $dial 'Orbit.Radial.Highlight' 'Copy Filenames'
+    if ($VerifyRotation) {
+        Send-OwnedKeys $dial @(0x24)
+        Move-OverDialSector $dial 0 6
+        $oldPosition = (Find-Named $dial 'Open Folder').Current.BoundingRectangle
+        Send-DialWheel $dial 120
+        try { Wait-Status $dial 'Orbit.Radial.Highlight' 'Open Folder' }
+        catch {
+            $position = (Find-Named $dial 'Open Folder').Current.BoundingRectangle
+            Write-Host "Context highlight: $((Find-Control $dial 'Orbit.Radial.Highlight').Current.Name). Folder bounds before $oldPosition after $position."
+            throw
+        }
+        Send-DialWheel $dial -120
+        Wait-Status $dial 'Orbit.Radial.Highlight' 'Copy Filenames'
+        'PASS contextual dial rotated forward and back with pointer feedback'
+    }
     Move-OverDialSector $dial 1 6
     Wait-Status $dial 'Orbit.Radial.Highlight' 'Open Folder'
     Move-OverDialSector $dial 5 6
@@ -1149,6 +1223,11 @@ try {
     }
     if ($VerifyPinnedDial) {
         Test-PinnedDial $dashboard
+        Exit-Sandbox $dashboard
+        return
+    }
+    if ($VerifyRotation) {
+        Test-DialRotation $dashboard
         Exit-Sandbox $dashboard
         return
     }

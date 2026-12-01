@@ -66,6 +66,52 @@ public class RadialLifecycleTests
         Assert.Equal(4, canvas.Children.OfType<System.Windows.Shapes.Path>().Count());
     });
 
+    [Theory]
+    [InlineData(4, false, true)]
+    [InlineData(6, true, false)]
+    [InlineData(8, false, false)]
+    [InlineData(12, false, false)]
+    public Task WheelRotationMovesBothRingsAndKeepsPointerHitTestingAligned(int count, bool contextual, bool outer) => OnSta(() =>
+    {
+        var dial = new RadialMenuControl { AnimateRotation = false };
+        var menu = new RadialMenu { SectorCount = count };
+        for (var i = 0; i < count; i++)
+            menu.Sectors.Add(new RadialSector { Index = i, Label = $"Action {i}", ActionId = $"action-{i}" });
+        dial.SetMenu(menu, contextual, outer ? [new() { Label = "Pinned", ActionId = "pin" }] : null);
+        var canvas = Assert.IsType<Canvas>(dial.FindName("SectorsCanvas"));
+        var first = canvas.Children.OfType<System.Windows.Shapes.Path>().First();
+        var label = canvas.Children.OfType<StackPanel>().First();
+        var initial = AtAngle(100, 180d / count);
+
+        Assert.Equal(0, dial.Hit(initial));
+        dial.RotateWheel(30);
+        dial.RotateWheel(30);
+        Assert.Equal(0, dial.Hit(initial));
+        dial.RotateWheel(60);
+
+        Assert.Equal(1, dial.Hit(initial));
+        Assert.Equal(0, dial.Hit(AtAngle(100, -180d / count)));
+        Assert.Equal(-360d / count, Assert.IsType<RotateTransform>(first.RenderTransform).Angle);
+        Assert.NotEqual(0, Assert.IsType<TranslateTransform>(label.RenderTransform).X);
+        if (outer)
+        {
+            Assert.Equal(count, dial.Hit(AtAngle(160, -360d / count)));
+            Assert.Equal(-1, dial.Hit(AtAngle(160, 0)));
+        }
+
+        dial.RotateWheel(-120);
+        Assert.Equal(0, dial.Hit(initial));
+        dial.RotateWheel(240);
+        dial.SetMenu(menu);
+        Assert.Equal(0, dial.Hit(initial));
+
+        static Point AtAngle(double radius, double degrees)
+        {
+            var radians = degrees * Math.PI / 180;
+            return new Point(200 + radius * Math.Sin(radians), 200 - radius * Math.Cos(radians));
+        }
+    });
+
     [Fact]
     public Task ContextHubSwitchesToTheResolvedRegularMenuAndBackWithoutDismissing() => OnSta(() =>
     {

@@ -4,6 +4,7 @@ using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Threading;
 using Orbit.Core.Interfaces;
+using Orbit.Core.Models;
 using Orbit.Radial.Rendering;
 using Point = System.Windows.Point;
 
@@ -13,7 +14,7 @@ public partial class LevelWindow : OverlayWindow
 {
     private readonly ISystemLevel _level;
     private readonly bool _audio;
-    private readonly WheelLevelAdjustment _wheel = new();
+    private readonly WheelNotches _wheel = new();
     private readonly DispatcherTimer _timer = new() { Interval = TimeSpan.FromMilliseconds(160) };
     private readonly CancellationTokenSource _closed = new();
     private readonly CancellationToken _token;

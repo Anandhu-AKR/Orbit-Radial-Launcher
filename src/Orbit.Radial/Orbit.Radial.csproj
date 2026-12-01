@@ -12,6 +12,7 @@
     <Resource Include="..\..\assets\branding\orbit-app-icon-128.png" Link="Assets\orbit-app-icon-128.png" />
   </ItemGroup>
   <ItemGroup>
+    <InternalsVisibleTo Include="Orbit.App.Tests" />
     <ProjectReference Include="..\Orbit.Core\Orbit.Core.csproj" />
     <ProjectReference Include="..\Orbit.Windows\Orbit.Windows.csproj" />
   </ItemGroup>

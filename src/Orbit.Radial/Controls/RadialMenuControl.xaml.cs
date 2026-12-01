@@ -3,6 +3,7 @@ using System.Windows.Controls;
 using System.Windows.Automation;
 using System.Windows.Input;
 using System.Windows.Media;
+using System.Windows.Media.Animation;
 using System.Windows.Media.Effects;
 using System.Windows.Shapes;
 using Orbit.Core.Models;
@@ -28,6 +29,17 @@ public partial class RadialMenuControl : UserControl
     private double _gap;
     private static readonly Point Center = new(200, 200);
     private readonly FontFamily _typeface;
+    private readonly RotateTransform _sectorRotation = new(0, Center.X, Center.Y);
+    private readonly List<(Point Origin, TranslateTransform Translation)> _orbitingLabels = [];
+    private readonly WheelNotches _rotationWheel = new();
+    private double _targetAngle;
+    private int _rotationVersion;
+
+    private static readonly DependencyProperty RotationAngleProperty = DependencyProperty.Register(
+        "RotationAngle", typeof(double), typeof(RadialMenuControl),
+        new PropertyMetadata(0d, (owner, e) => ((RadialMenuControl)owner).UpdateRotation((double)e.NewValue)));
+
+    private double RotationAngle => (double)GetValue(RotationAngleProperty);
 
     public event EventHandler<RadialSector>? SectorSelected;
     public event EventHandler? CenterHubClicked;
@@ -36,6 +48,8 @@ public partial class RadialMenuControl : UserControl
     public Func<RadialSector, int, bool>? AdjustSector { get; set; }
     public Func<RadialSector, ImageSource?>? ResolveIcon { get; set; }
     public bool AllowEditing { get; set; } = true;
+    public bool WheelRotationEnabled { get; set; }
+    public bool AnimateRotation { get; set; } = true;
 
     public RadialMenuControl()
     {
@@ -46,6 +60,7 @@ public partial class RadialMenuControl : UserControl
         MouseEnter += OnMouseMove;
         MouseLeave += OnMouseLeave;
         MouseLeftButtonUp += OnMouseLeftButtonUp;
+        PreviewMouseDown += FreezeRotationAtPointer;
         MouseRightButtonUp += (_, e) =>
         {
             if (!AllowEditing || _contextual) return;
@@ -54,12 +69,7 @@ public partial class RadialMenuControl : UserControl
             e.Handled = true;
             SectorEditRequested?.Invoke(this, (RadialSector)_sectorPaths[index].Tag);
         };
-        MouseWheel += (_, e) =>
-        {
-            var index = Hit(e.GetPosition(this));
-            if (index >= 0 && AdjustSector?.Invoke((RadialSector)_sectorPaths[index].Tag, e.Delta) == true)
-                e.Handled = true;
-        };
+        MouseWheel += OnMouseWheel;
         ApplyGlass(_glass, "");
     }
 
@@ -128,7 +138,10 @@ public partial class RadialMenuControl : UserControl
         _menu = menu;
         _outerSectors = outerSectors ?? [];
         _contextual = contextual;
+        _rotationWheel.Reset();
+        SetRotation(0);
         _hoveredIndex = -1;
+        HubText.Text = _defaultHubText;
         RenderMenu();
     }
 
@@ -136,6 +149,7 @@ public partial class RadialMenuControl : UserControl
     {
         SectorsCanvas.Children.Clear();
         _sectorPaths.Clear();
+        _orbitingLabels.Clear();
 
         if (_menu == null || _menu.Sectors.Count == 0) return;
 
@@ -179,6 +193,7 @@ public partial class RadialMenuControl : UserControl
             Stroke = _edge,
             StrokeThickness = 1,
             StrokeLineJoin = PenLineJoin.Round,
+            RenderTransform = _sectorRotation,
             Tag = sector
         };
         if (sector.IsEnabled && (sector.HasAssignment || _contextual || AllowEditing))
@@ -194,10 +209,14 @@ public partial class RadialMenuControl : UserControl
         // Icon and label
         var sectorCenter = RadialGeometry.GetSectorCenter(center, innerR, outerR, startAngle, endAngle);
         if (outer)
-            labelWidth = Math.Min(labelWidth, 2 * (Math.Min(sectorCenter.X, Width - sectorCenter.X) - 3));
+            labelWidth = Math.Min(labelWidth, Width - innerR - outerR - 6);
+        var offset = _sectorRotation.Transform(sectorCenter) - sectorCenter;
+        var translation = new TranslateTransform(offset.X, offset.Y);
+        _orbitingLabels.Add((sectorCenter, translation));
         var labelPanel = new StackPanel
         {
             Width = labelWidth,
+            RenderTransform = translation,
             HorizontalAlignment = HorizontalAlignment.Center,
             IsHitTestVisible = false
         };
@@ -255,11 +274,86 @@ public partial class RadialMenuControl : UserControl
         return new SolidColorBrush((Color)ColorConverter.ConvertFromString(color));
     }
 
-    private void OnMouseMove(object sender, MouseEventArgs e)
+    private void OnMouseMove(object sender, MouseEventArgs e) =>
+        UpdatePointerHighlight(e.GetPosition(this));
+
+    private void OnMouseWheel(object sender, MouseWheelEventArgs e)
     {
-        if (_menu == null) return;
-        var pos = e.GetPosition(this);
-        int idx = Hit(pos);
+        if (!WheelRotationEnabled || _sectorPaths.Count == 0) return;
+        var point = e.GetPosition(this);
+        var index = Hit(point);
+        if (Keyboard.Modifiers == System.Windows.Input.ModifierKeys.Shift && index >= 0 &&
+            AdjustSector?.Invoke((RadialSector)_sectorPaths[index].Tag, e.Delta) == true)
+        {
+            _rotationWheel.Reset();
+            e.Handled = true;
+            return;
+        }
+
+        RotateWheel(e.Delta);
+        e.Handled = true;
+    }
+
+    internal void RotateWheel(int delta)
+    {
+        if (_menu is not { SectorCount: > 0 } menu || _sectorPaths.Count == 0) return;
+        var steps = _rotationWheel.Add(delta);
+        if (steps == 0) return;
+
+        var current = RotationAngle;
+        var sweep = 360d / menu.SectorCount;
+        _targetAngle = Math.Clamp(_targetAngle - steps * sweep, current - 360, current + 360);
+        if (!AnimateRotation || !SystemParameters.ClientAreaAnimation)
+        {
+            SetRotation(_targetAngle);
+            return;
+        }
+
+        var version = ++_rotationVersion;
+        var finish = _targetAngle;
+        var animation = new DoubleAnimation(current, finish, TimeSpan.FromMilliseconds(Math.Clamp(_glass.AnimationMs, 90, 240)))
+        {
+            EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }
+        };
+        animation.Completed += (_, _) =>
+        {
+            if (version == _rotationVersion) SetRotation(finish);
+        };
+        BeginAnimation(RotationAngleProperty, animation, HandoffBehavior.SnapshotAndReplace);
+    }
+
+    private void FreezeRotationAtPointer(object sender, MouseButtonEventArgs e)
+    {
+        if (e.ChangedButton is MouseButton.Left or MouseButton.Right &&
+            RotationAngle != _targetAngle && Hit(e.GetPosition(this)) >= 0)
+            SetRotation(RotationAngle);
+    }
+
+    private void SetRotation(double angle)
+    {
+        _rotationVersion++;
+        _targetAngle = angle % 360;
+        SetValue(RotationAngleProperty, _targetAngle);
+        BeginAnimation(RotationAngleProperty, null);
+    }
+
+    private void UpdateRotation(double angle)
+    {
+        _sectorRotation.Angle = angle;
+        foreach (var (origin, translation) in _orbitingLabels)
+        {
+            var offset = _sectorRotation.Transform(origin) - origin;
+            translation.X = offset.X;
+            translation.Y = offset.Y;
+        }
+
+        if (IsVisible && _sectorPaths.Count > 0)
+            UpdatePointerHighlight(Mouse.GetPosition(this));
+    }
+
+    private void UpdatePointerHighlight(Point point)
+    {
+        int idx = Hit(point);
         if (idx >= 0 && _sectorPaths[idx].Tag is not RadialSector { IsEnabled: true })
             idx = -1;
 
@@ -270,13 +364,17 @@ public partial class RadialMenuControl : UserControl
         }
     }
 
-    private int Hit(Point point)
+    internal int Hit(Point point)
     {
-        return _sectorPaths.FindIndex(path => path.Data.FillContains(point));
+        var inverse = _sectorRotation.Value;
+        inverse.Invert();
+        var originalPoint = inverse.Transform(point);
+        return _sectorPaths.FindIndex(path => path.Data.FillContains(originalPoint));
     }
 
     private void OnMouseLeave(object sender, MouseEventArgs e)
     {
+        _rotationWheel.Reset();
         UpdateHover(-1);
         _hoveredIndex = -1;
     }

@@ -36,7 +36,7 @@ public partial class RadialMenuWindow : OverlayWindow
     private IReadOnlyDictionary<string, OrbitAction> _actions = new Dictionary<string, OrbitAction>();
     private GlassPreferences _glass = new();
     private bool _adjusting;
-    private readonly WheelLevelAdjustment _volumeWheel = new();
+    private readonly WheelNotches _volumeWheel = new();
     private RadialSector? _wheelSector;
     private bool _animate;
     private bool _fading;
@@ -55,6 +55,7 @@ public partial class RadialMenuWindow : OverlayWindow
         RadialControl.CenterHubClicked += OnCenterHubClicked;
         RadialControl.SectorEditRequested += OnSectorEditRequested;
         RadialControl.EmptySectorClicked += OnEmptySectorClicked;
+        RadialControl.WheelRotationEnabled = true;
         RadialControl.AdjustSector = AdjustSector;
         RadialControl.MouseLeave += (_, _) => ResetVolumeWheel();
         RadialControl.ResolveIcon = sector =>
@@ -80,6 +81,7 @@ public partial class RadialMenuWindow : OverlayWindow
         RadialControl.AllowEditing = !_glass.LockMenus;
         RadialControl.ApplyGlass(_glass, settings.AccentColor);
         _animate = settings.AnimationsEnabled && SystemParameters.ClientAreaAnimation;
+        RadialControl.AnimateRotation = _animate;
         if (_animate)
         {
             RadialControl.Opacity = 0;

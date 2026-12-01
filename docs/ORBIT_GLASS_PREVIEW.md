@@ -1,5 +1,13 @@
 # Orbit Glass preview
 
+## Scroll to rotate the dial
+
+Preview 11 rotates the main dial, submenus, contextual dial, and pinned outer ring with the mouse wheel. Each full notch advances by one inner sector. Labels stay upright, and a click selects the sector at its current position. Rotation follows Orbit's animation setting and the Windows animation preference.
+
+Hold **Shift** and scroll over the **Volume** sector to adjust volume by one percentage point per notch. The dedicated level knobs retain their fine wheel control.
+
+Debug and Release each passed 119 tests. The published Windows sandbox verified wheel rotation in the main dial, Applications submenu, outer pin ring, and selected-file contextual dial. Clicking rotated sectors opened the intended submenu and Applications picker.
+
 ## Orbit logo and finer level scrolling
 
 Preview 10 uses the app logo at the center of the main dial, contextual dial, and submenus. The action label and menu navigation still appear around the logo.
