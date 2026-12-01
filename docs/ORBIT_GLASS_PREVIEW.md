@@ -1,5 +1,11 @@
 # Orbit Glass preview
 
+## Slower continuous turns
+
+Preview 19 takes about 865 ms to rotate an eight-sector dial with the mouse wheel or **Ctrl+W / Ctrl+S**. A second turn in the same direction extends the motion while it is moving, so the dial can pass the first sector without stopping. Labels and icons stay upright and share the same animation as their sectors. Fractional touchpad bursts still turn one sector at a time.
+
+Open **Orbit-keyboard-preview-19.exe** from the existing Current folder after exiting the older Orbit from the tray. This preview is for manual verification.
+
 ## Ctrl+W and Ctrl+S
 
 In Preview 18, **Ctrl+W** turns the inner dial counterclockwise and **Ctrl+S** turns it clockwise. Add **Shift** to turn the outer pinned-app ring. Plain arrow keys move the highlight, and **Enter** runs the highlighted action.

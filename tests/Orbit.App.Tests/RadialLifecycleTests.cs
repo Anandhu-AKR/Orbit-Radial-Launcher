@@ -94,7 +94,10 @@ public class RadialLifecycleTests
         Assert.Equal(1, dial.Hit(initial));
         Assert.Equal(0, dial.Hit(AtAngle(100, -180d / count)));
         Assert.Equal(-360d / count, Assert.IsType<RotateTransform>(first.RenderTransform).Angle);
-        Assert.NotEqual(0, Assert.IsType<TranslateTransform>(label.RenderTransform).X);
+        var labelMotion = label.RenderTransform.Value;
+        Assert.NotEqual(0, labelMotion.OffsetX);
+        Assert.Equal(1, labelMotion.M11, 8);
+        Assert.Equal(0, labelMotion.M12, 8);
         if (outer)
         {
             var top = AtAngle(160, 0);
@@ -164,7 +167,7 @@ public class RadialLifecycleTests
 
             Assert.False(dial.IsRotating);
             Assert.Equal(-45, rotation.Angle);
-            Assert.InRange(elapsed.Elapsed.TotalMilliseconds, 350, 1000);
+            Assert.True(elapsed.Elapsed >= TimeSpan.FromMilliseconds(750));
 
             dial.RotateWheel(point, 120, 1100);
             Assert.False(dial.IsRotating);

@@ -37,34 +37,28 @@ public partial class RadialMenuControl : UserControl
     private bool _precisionScroll;
     private bool _precisionStepTaken;
     private bool _keyboardSelection;
-    private readonly DialRing _innerRing = new(InnerAngleProperty);
-    private readonly DialRing _outerRing = new(OuterAngleProperty);
+    private readonly DialRing _innerRing = new();
+    private readonly DialRing _outerRing = new();
 
-    private static readonly DependencyProperty InnerAngleProperty = DependencyProperty.Register(
-        "InnerAngle", typeof(double), typeof(RadialMenuControl),
-        new PropertyMetadata(0d, (owner, e) =>
-        {
-            var dial = (RadialMenuControl)owner;
-            dial.UpdateRotation(dial._innerRing, (double)e.NewValue);
-        }));
+    private readonly record struct TurnMotion(
+        double Start, double Finish, double Milliseconds, bool Keyboard, bool Continued);
 
-    private static readonly DependencyProperty OuterAngleProperty = DependencyProperty.Register(
-        "OuterAngle", typeof(double), typeof(RadialMenuControl),
-        new PropertyMetadata(0d, (owner, e) =>
-        {
-            var dial = (RadialMenuControl)owner;
-            dial.UpdateRotation(dial._outerRing, (double)e.NewValue);
-        }));
-
-    private sealed class DialRing(DependencyProperty angleProperty)
+    private sealed class DialRing
     {
-        public DependencyProperty AngleProperty { get; } = angleProperty;
         public RotateTransform Rotation { get; } = new(0, Center.X, Center.Y);
-        public List<(Point Origin, TranslateTransform Translation)> Labels { get; } = [];
+        public Transform CounterRotation { get; }
         public WheelNotches Wheel { get; } = new();
         public int Version { get; set; }
-        public bool IsRotating { get; set; }
+        public TurnMotion? Motion { get; set; }
+        public bool IsRotating => Motion.HasValue;
         public (int Direction, bool Keyboard)? PendingTurn { get; set; }
+
+        public DialRing()
+        {
+            var mirror = new ScaleTransform(-1, 1, Center.X, Center.Y);
+            mirror.Freeze();
+            CounterRotation = new TransformGroup { Children = new TransformCollection { mirror, Rotation, mirror } };
+        }
     }
 
     public event EventHandler<RadialSector>? SectorSelected;
@@ -179,8 +173,6 @@ public partial class RadialMenuControl : UserControl
     {
         SectorsCanvas.Children.Clear();
         _sectorPaths.Clear();
-        _innerRing.Labels.Clear();
-        _outerRing.Labels.Clear();
         DialShadow.Opacity = 0;
         DialSurface.Visibility = Visibility.Collapsed;
 
@@ -253,13 +245,9 @@ public partial class RadialMenuControl : UserControl
         var sectorCenter = RadialGeometry.GetSectorCenter(center, innerR, outerR, startAngle, endAngle);
         if (outer)
             labelWidth = Math.Min(labelWidth, Width - innerR - outerR - 6);
-        var offset = ring.Rotation.Transform(sectorCenter) - sectorCenter;
-        var translation = new TranslateTransform(offset.X, offset.Y);
-        ring.Labels.Add((sectorCenter, translation));
         var labelPanel = new StackPanel
         {
             Width = labelWidth,
-            RenderTransform = translation,
             HorizontalAlignment = HorizontalAlignment.Center,
             IsHitTestVisible = false
         };
@@ -305,9 +293,32 @@ public partial class RadialMenuControl : UserControl
                 Child = textBlock
             });
 
-        Canvas.SetLeft(labelPanel, sectorCenter.X - labelWidth / 2);
-        Canvas.SetTop(labelPanel, sectorCenter.Y - (_glass.ShowLabels ? iconSize / 2d + 9 : iconSize / 2d));
+        var layoutOrigin = new Point(sectorCenter.X - labelWidth / 2,
+            sectorCenter.Y - (_glass.ShowLabels ? iconSize / 2d + 9 : iconSize / 2d));
+        var anchorInLabel = sectorCenter - layoutOrigin;
+        Canvas.SetLeft(labelPanel, layoutOrigin.X);
+        Canvas.SetTop(labelPanel, layoutOrigin.Y);
+        labelPanel.RenderTransform = new TransformGroup
+        {
+            // The two rotations share one angle. They cancel out on the text and
+            // icons while moving the label's anchor along the dial.
+            Children = new TransformCollection
+            {
+                FrozenTranslation((Vector)Center - anchorInLabel),
+                ring.CounterRotation,
+                FrozenTranslation(sectorCenter - Center),
+                ring.Rotation,
+                FrozenTranslation(new Vector(-layoutOrigin.X, -layoutOrigin.Y))
+            }
+        };
         SectorsCanvas.Children.Add(labelPanel);
+    }
+
+    private static TranslateTransform FrozenTranslation(Vector offset)
+    {
+        var translation = new TranslateTransform(offset.X, offset.Y);
+        translation.Freeze();
+        return translation;
     }
 
     private static Brush GetSectorBrush(string? color)
@@ -382,9 +393,22 @@ public partial class RadialMenuControl : UserControl
 
     private void RequestTurn(DialRing ring, int direction, bool keyboard, bool precision = false)
     {
-        if (ring.IsRotating)
+        var sweep = ring == _outerRing ? OuterSectorSweep : 360d / _menu!.SectorCount;
+        if (ring.Motion is { } current)
         {
-            if (!precision) ring.PendingTurn = (direction, keyboard);
+            if (precision) return;
+            if (current.Keyboard != keyboard || Math.Sign(current.Finish - current.Start) != direction)
+            {
+                ring.PendingTurn = (direction, keyboard);
+                return;
+            }
+
+            ring.PendingTurn = null;
+            if (!current.Continued)
+            {
+                if (keyboard) HighlightOnRing(ring, direction);
+                ContinueTurn(ring, current, direction * sweep);
+            }
             return;
         }
 
@@ -392,10 +416,7 @@ public partial class RadialMenuControl : UserControl
         _keyboardSelection = keyboard;
         if (keyboard)
         {
-            var innerCount = _menu!.SectorCount;
-            var start = ring == _outerRing ? innerCount : 0;
-            var count = ring == _outerRing ? _sectorPaths.Count - innerCount : innerCount;
-            MoveHighlight(direction, start, count);
+            HighlightOnRing(ring, direction);
         }
         else
         {
@@ -403,8 +424,8 @@ public partial class RadialMenuControl : UserControl
             _hoveredIndex = -1;
         }
 
-        var sweep = ring == _outerRing ? OuterSectorSweep : 360d / _menu!.SectorCount;
-        var finish = ring.Rotation.Angle + direction * sweep;
+        var start = ring.Rotation.Angle;
+        var finish = start + direction * sweep;
         if (!AnimateRotation || !SystemParameters.ClientAreaAnimation)
         {
             SetRotation(ring, finish);
@@ -412,24 +433,56 @@ public partial class RadialMenuControl : UserControl
             return;
         }
 
-        ring.IsRotating = true;
-        var version = ++ring.Version;
-        var milliseconds = Math.Clamp(190 + sweep * 2.2 + _glass.AnimationMs * 0.28, 270, 450);
-        if (precision) milliseconds += 90;
-        var animation = new DoubleAnimation(ring.Rotation.Angle, finish, TimeSpan.FromMilliseconds(milliseconds))
+        var milliseconds = Math.Clamp(660 + sweep * 3.2 + _glass.AnimationMs * 0.45, 760, 1100);
+        if (precision) milliseconds += 80;
+        var motion = new TurnMotion(start, finish, milliseconds, keyboard, Continued: false);
+        StartMotion(ring, motion, new DoubleAnimation(start, finish, TimeSpan.FromMilliseconds(milliseconds))
         {
-            AccelerationRatio = 0.25,
-            DecelerationRatio = 0.35
-        };
+            EasingFunction = new SineEase { EasingMode = EasingMode.EaseInOut }
+        });
+    }
+
+    private void HighlightOnRing(DialRing ring, int direction)
+    {
+        var innerCount = _menu!.SectorCount;
+        var start = ring == _outerRing ? innerCount : 0;
+        var count = ring == _outerRing ? _sectorPaths.Count - innerCount : innerCount;
+        MoveHighlight(direction, start, count);
+    }
+
+    private void ContinueTurn(DialRing ring, TurnMotion current, double step)
+    {
+        var angle = ring.Rotation.Angle;
+        var distance = current.Finish - current.Start;
+        var fraction = Math.Clamp((angle - current.Start) / distance, 0, 1);
+        // Convert the current sine-eased position into angular speed so a second
+        // turn carries through at the same speed instead of braking at a sector.
+        var speed = Math.Abs(distance) * Math.PI * Math.Sqrt(fraction * (1 - fraction)) / current.Milliseconds;
+        var finish = current.Finish + step;
+        var remaining = Math.Abs(finish - angle);
+        var milliseconds = current.Milliseconds * (0.5 + 0.55 * remaining / Math.Abs(step));
+        var initialSlope = Math.Min(2, speed * milliseconds / remaining);
+        var animation = new DoubleAnimationUsingKeyFrames();
+        animation.KeyFrames.Add(new LinearDoubleKeyFrame(angle, KeyTime.FromTimeSpan(TimeSpan.Zero)));
+        animation.KeyFrames.Add(new SplineDoubleKeyFrame(finish,
+            KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(milliseconds)),
+            new KeySpline(0.3, 0.3 * initialSlope, 0.68, 1)));
+        StartMotion(ring, new TurnMotion(angle, finish, milliseconds, current.Keyboard, Continued: true), animation);
+    }
+
+    private void StartMotion(DialRing ring, TurnMotion motion, AnimationTimeline animation)
+    {
+        ring.Motion = motion;
+        var version = ++ring.Version;
         animation.Completed += (_, _) =>
         {
             if (version != ring.Version) return;
             var pending = ring.PendingTurn;
-            SetRotation(ring, finish);
+            SetRotation(ring, motion.Finish);
             if (pending is { } next) RequestTurn(ring, next.Direction, next.Keyboard);
-            else if (!keyboard) RefreshPointerHighlight();
+            else if (!motion.Keyboard) RefreshPointerHighlight();
         };
-        BeginAnimation(ring.AngleProperty, animation, HandoffBehavior.SnapshotAndReplace);
+        ring.Rotation.BeginAnimation(RotateTransform.AngleProperty, animation, HandoffBehavior.SnapshotAndReplace);
     }
 
     private void FreezeRotationAtPointer(object sender, MouseButtonEventArgs e)
@@ -456,22 +509,10 @@ public partial class RadialMenuControl : UserControl
     private void SetRotation(DialRing ring, double angle)
     {
         ring.Version++;
-        ring.IsRotating = false;
+        ring.Motion = null;
         ring.PendingTurn = null;
-        SetValue(ring.AngleProperty, angle % 360);
-        BeginAnimation(ring.AngleProperty, null);
-    }
-
-    private void UpdateRotation(DialRing ring, double angle)
-    {
-        ring.Rotation.Angle = angle;
-        var transform = ring.Rotation.Value;
-        foreach (var (origin, translation) in ring.Labels)
-        {
-            var offset = transform.Transform(origin) - origin;
-            translation.X = offset.X;
-            translation.Y = offset.Y;
-        }
+        ring.Rotation.Angle = angle % 360;
+        ring.Rotation.BeginAnimation(RotateTransform.AngleProperty, null);
     }
 
     private void RefreshPointerHighlight()
