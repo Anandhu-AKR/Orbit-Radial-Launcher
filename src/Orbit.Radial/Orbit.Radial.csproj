@@ -9,6 +9,7 @@
     <Resource Include="Fonts\LICENSE-Satoshi.txt" />
     <Resource Include="Fonts\InterDisplay-*.ttf" />
     <Resource Include="Fonts\OFL-Inter.txt" />
+    <Resource Include="..\..\assets\branding\orbit-app-icon-128.png" Link="Assets\orbit-app-icon-128.png" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\Orbit.Core\Orbit.Core.csproj" />

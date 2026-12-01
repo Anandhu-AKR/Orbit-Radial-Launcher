@@ -1,5 +1,13 @@
 # Orbit Glass preview
 
+## Orbit logo and finer level scrolling
+
+Preview 10 uses the app logo at the center of the main dial, contextual dial, and submenus. The action label and menu navigation still appear around the logo.
+
+One wheel notch adjusts the level by one percentage point. Small precision-wheel movements accumulate until they reach a notch. This applies when scrolling over the main Volume sector or using the Volume, Microphone, or Brightness knob. Keyboard and button increments continue to use the configured values.
+
+Debug and Release each passed 115 tests. A WPF test verified fractional wheel input against a simulated device. The published Windows build showed the logo on the main dial and passed hover and menu switching checks with a selected Explorer file.
+
 ## Direct website links
 
 In preview 9, right-click a radial sector and choose **Assign website link…**. You can also select **Add website link…** from the sector action picker. Enter an address such as **mail.google.com**, give it an optional label such as **Gmail**, then select **Assign** and **Save Menu**.

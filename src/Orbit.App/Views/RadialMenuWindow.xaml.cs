@@ -36,6 +36,8 @@ public partial class RadialMenuWindow : OverlayWindow
     private IReadOnlyDictionary<string, OrbitAction> _actions = new Dictionary<string, OrbitAction>();
     private GlassPreferences _glass = new();
     private bool _adjusting;
+    private readonly WheelLevelAdjustment _volumeWheel = new();
+    private RadialSector? _wheelSector;
     private bool _animate;
     private bool _fading;
     private LevelWindow? _levelWindow;
@@ -54,6 +56,7 @@ public partial class RadialMenuWindow : OverlayWindow
         RadialControl.SectorEditRequested += OnSectorEditRequested;
         RadialControl.EmptySectorClicked += OnEmptySectorClicked;
         RadialControl.AdjustSector = AdjustSector;
+        RadialControl.MouseLeave += (_, _) => ResetVolumeWheel();
         RadialControl.ResolveIcon = sector =>
         {
             if (sector.ActionId == null ||
@@ -93,22 +96,36 @@ public partial class RadialMenuWindow : OverlayWindow
         if (!RadialControl.SelectAtPointer()) Dismiss();
     }
 
-    private bool AdjustSector(RadialSector sector, int direction)
+    private bool AdjustSector(RadialSector sector, int delta)
     {
+        if (!ReferenceEquals(_wheelSector, sector))
+        {
+            _volumeWheel.Reset();
+            _wheelSector = sector;
+        }
+
         if (!CanInteract || !sector.IsEnabled || sector.ActionId == null ||
             !_actions.TryGetValue(sector.ActionId, out var action) ||
             action is not { IsEnabled: true, Type: ActionType.OpenVolume }) return false;
-        if (!_adjusting) _ = AdjustVolumeAsync(direction);
+
+        var points = _volumeWheel.Add(delta);
+        if (!_adjusting && points != 0) _ = AdjustVolumeAsync(points);
         return true;
     }
 
-    private async Task AdjustVolumeAsync(int direction)
+    private void ResetVolumeWheel()
+    {
+        _wheelSector = null;
+        _volumeWheel.Reset();
+    }
+
+    private async Task AdjustVolumeAsync(int points)
     {
         _adjusting = true;
         try
         {
             await _serviceProvider.GetRequiredService<AudioLevel>()
-                .AdjustDefaultAsync(direction * Math.Clamp(_glass.VolumeStep, 1, 25), SessionToken);
+                .AdjustDefaultAsync(points, SessionToken);
         }
         catch (OperationCanceledException) when (SessionToken.IsCancellationRequested) { }
         catch (COMException)
@@ -182,7 +199,7 @@ public partial class RadialMenuWindow : OverlayWindow
             LoadMenu(prev);
             if (_menuHistory.Count > 0)
             {
-                RadialControl.SetContextInfo(prev.Name, "\uE72B", "BACK");
+                RadialControl.SetContextInfo(prev.Name, "BACK");
             }
             return;
         }
@@ -207,13 +224,14 @@ public partial class RadialMenuWindow : OverlayWindow
 
     public void LoadMenu(RadialMenu menu)
     {
+        ResetVolumeWheel();
         _menu = menu;
         _contextSnapshot = null;
         _contextActions.Clear();
         bool applications = IsApplicationsMenu(menu);
         bool canReturnToContext = ReferenceEquals(menu, _regularRoot) && _contextDial is { } context &&
             !context.Snapshot.IsExpired;
-        RadialControl.SetContextInfo("Orbit", "\uE7FC", canReturnToContext ? "CONTEXT MENU" : "",
+        RadialControl.SetContextInfo("Orbit", canReturnToContext ? "CONTEXT MENU" : "",
             canReturnToContext ? "Open the contextual menu (Tab)" : null);
         RadialControl.SetMenu(menu, outerSectors: applications ? _outerSectors : null);
     }
@@ -248,6 +266,7 @@ public partial class RadialMenuWindow : OverlayWindow
     public void LoadContextMenu(RadialMenu menu, ContextSnapshot snapshot, IReadOnlyList<ContextActionDescriptor> actions,
         RadialMenu? regularMenu = null)
     {
+        ResetVolumeWheel();
         _menu = menu;
         _contextSnapshot = snapshot;
         _regularRoot = regularMenu;
@@ -259,17 +278,17 @@ public partial class RadialMenuWindow : OverlayWindow
             _contextActions[menu.Sectors[i].Id] = actions[i];
         }
 
-        (string title, string icon) = snapshot.PrimaryContextType switch
+        var title = snapshot.PrimaryContextType switch
         {
-            ContextType.TextSelection => ("Text Selection", "\uE8C8"),
-            ContextType.Url => ("URL Link", "\uE71B"),
-            ContextType.FileSelection => ($"{snapshot.SelectedFilePaths.Count} Files", "\uE838"),
-            ContextType.Folder => ("Folder", "\uE838"),
-            ContextType.Clipboard => ("Clipboard", "\uE77F"),
-            _ => ("Context", "\uE7FC")
+            ContextType.TextSelection => "Text Selection",
+            ContextType.Url => "URL Link",
+            ContextType.FileSelection => $"{snapshot.SelectedFilePaths.Count} Files",
+            ContextType.Folder => "Folder",
+            ContextType.Clipboard => "Clipboard",
+            _ => "Context"
         };
 
-        RadialControl.SetContextInfo(title, icon, regularMenu == null ? "CONTEXT" : "MAIN MENU",
+        RadialControl.SetContextInfo(title, regularMenu == null ? "CONTEXT" : "MAIN MENU",
             regularMenu == null ? null : "Open the main menu (Tab)");
         RadialControl.SetMenu(menu, contextual: true);
     }
@@ -282,7 +301,7 @@ public partial class RadialMenuWindow : OverlayWindow
             LoadMenu(prev);
             if (_menuHistory.Count > 0)
             {
-                RadialControl.SetContextInfo(prev.Name, "\uE72B", "BACK");
+                RadialControl.SetContextInfo(prev.Name, "BACK");
             }
             e.Handled = true;
             return;
@@ -459,7 +478,7 @@ public partial class RadialMenuWindow : OverlayWindow
                 if (!CanInteract || SessionToken.IsCancellationRequested) return;
                 if (_menu != null) _menuHistory.Push(_menu);
                 LoadMenu(subMenu);
-                RadialControl.SetContextInfo(subMenu.Name, "\uE72B", "BACK");
+                RadialControl.SetContextInfo(subMenu.Name, "BACK");
             }
             else Report(ActionResult.Fail("The assigned submenu no longer exists."));
             return;

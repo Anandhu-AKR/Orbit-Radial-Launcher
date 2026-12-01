@@ -13,7 +13,7 @@ public partial class LevelWindow : OverlayWindow
 {
     private readonly ISystemLevel _level;
     private readonly bool _audio;
-    private readonly int _step;
+    private readonly WheelLevelAdjustment _wheel = new();
     private readonly DispatcherTimer _timer = new() { Interval = TimeSpan.FromMilliseconds(160) };
     private readonly CancellationTokenSource _closed = new();
     private readonly CancellationToken _token;
@@ -27,14 +27,15 @@ public partial class LevelWindow : OverlayWindow
     {
         _level = level;
         _audio = audio;
-        _step = Math.Clamp(step, 1, 25);
+        step = Math.Clamp(step, 1, 25);
         _token = _closed.Token;
         InitializeComponent();
         Title = $"Orbit {title}";
         Heading.Text = title;
         Mute.Visibility = audio ? Visibility.Visible : Visibility.Collapsed;
-        Slider.SmallChange = _step;
-        Slider.LargeChange = Math.Min(_step * 2, 100);
+        Slider.SmallChange = step;
+        Slider.LargeChange = Math.Min(step * 2, 100);
+        Knob.MouseLeave += (_, _) => _wheel.Reset();
         Track.Data = RadialGeometry.CreateSectorGeometry(new Point(82, 82), 69, 73, 225, 495);
         SetAvailable(false);
         Loaded += async (_, _) => await DiscoverAsync();
@@ -76,6 +77,7 @@ public partial class LevelWindow : OverlayWindow
 
     private void DeviceChanged(object sender, SelectionChangedEventArgs e)
     {
+        _wheel.Reset();
         _pending = null;
         _device = Devices.SelectedItem as LevelDevice;
         _nextRead = DateTime.MinValue;
@@ -156,7 +158,8 @@ public partial class LevelWindow : OverlayWindow
     private void DialUp(object sender, MouseButtonEventArgs e) => Knob.ReleaseMouseCapture();
     private void DialWheel(object sender, MouseWheelEventArgs e)
     {
-        Slider.Value += Math.Sign(e.Delta) * _step;
+        if (!Slider.IsEnabled) return;
+        Slider.Value += _wheel.Add(e.Delta);
         e.Handled = true;
     }
     private void ApplyAngle(Point point)

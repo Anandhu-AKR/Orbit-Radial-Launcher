@@ -14,8 +14,9 @@
             <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" TextElement.FontFamily="{StaticResource DialTypeface}">
                 <TextBlock x:Name="ContextBadge" Text="CONTEXT" FontSize="8.5" FontWeight="Bold"
                            Foreground="#AFCFDE" HorizontalAlignment="Center" Margin="0,0,0,2" Visibility="Collapsed" />
-                <TextBlock x:Name="HubIconBlock" Text="&#xE7FC;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets"
-                           FontSize="23" Foreground="#CEE7F3" HorizontalAlignment="Center" />
+                <Image x:Name="HubLogo" Source="/Orbit.Radial;component/Assets/orbit-app-icon-128.png"
+                       Width="42" Height="42" HorizontalAlignment="Center" IsHitTestVisible="False"
+                       RenderOptions.BitmapScalingMode="HighQuality" />
                 <TextBlock x:Name="HubText" Text="Orbit" FontSize="13" FontWeight="SemiBold"
                            AutomationProperties.AutomationId="Orbit.Radial.Highlight"
                            Foreground="#EDF5FC" HorizontalAlignment="Center" TextAlignment="Center"

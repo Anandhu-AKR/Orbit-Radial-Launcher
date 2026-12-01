@@ -17,7 +17,6 @@ public partial class RadialMenuControl : UserControl
     private int _hoveredIndex = -1;
     private readonly List<Path> _sectorPaths = new();
     private string _defaultHubText = "Orbit";
-    private string _defaultHubIcon = "\uE7FC";
     private bool _contextual;
     private GlassPreferences _glass = new();
     private Brush _glassFill = Brushes.Transparent;
@@ -58,7 +57,7 @@ public partial class RadialMenuControl : UserControl
         MouseWheel += (_, e) =>
         {
             var index = Hit(e.GetPosition(this));
-            if (index >= 0 && AdjustSector?.Invoke((RadialSector)_sectorPaths[index].Tag, Math.Sign(e.Delta)) == true)
+            if (index >= 0 && AdjustSector?.Invoke((RadialSector)_sectorPaths[index].Tag, e.Delta) == true)
                 e.Handled = true;
         };
         ApplyGlass(_glass, "");
@@ -104,7 +103,6 @@ public partial class RadialMenuControl : UserControl
         }
         CenterHub.BorderBrush = _edge;
         HubText.Foreground = ContextBadge.Foreground = _ink;
-        HubIconBlock.Foreground = _accent;
         RenderMenu();
     }
 
@@ -115,13 +113,11 @@ public partial class RadialMenuControl : UserControl
         return new LinearGradientBrush(top, bottom, 115);
     }
 
-    public void SetContextInfo(string title, string iconGlyph = "\uE7FC", string badge = "", string? hubHint = null)
+    public void SetContextInfo(string title, string badge = "", string? hubHint = null)
     {
         _defaultHubText = title;
-        _defaultHubIcon = iconGlyph;
         CenterHub.ToolTip = hubHint;
         CenterHub.Cursor = hubHint == null ? Cursors.Arrow : Cursors.Hand;
-        HubIconBlock.Text = _defaultHubIcon;
         HubText.Text = _defaultHubText;
         ContextBadge.Text = badge;
         ContextBadge.Visibility = string.IsNullOrEmpty(badge) ? Visibility.Collapsed : Visibility.Visible;
@@ -149,6 +145,7 @@ public partial class RadialMenuControl : UserControl
         CenterHub.Width = CenterHub.Height = hub;
         CenterHub.CornerRadius = new CornerRadius(hub / 2);
         HubText.MaxWidth = Math.Max(0, hub - 14);
+        HubLogo.Width = HubLogo.Height = Math.Min(44, hub * 0.47);
         for (int i = 0; i < _menu.SectorCount; i++)
         {
             var sector = _menu.Sectors.FirstOrDefault(s => s.Index == i) ?? new RadialSector { Index = i };
@@ -296,7 +293,6 @@ public partial class RadialMenuControl : UserControl
                 path.Stroke = _accent;
                 path.StrokeThickness = 2;
                 HubText.Text = _contextual || sector.HasAssignment ? sector.Label : AllowEditing ? "Add action" : "Unassigned";
-                HubIconBlock.Text = _contextual || sector.HasAssignment ? sector.IconGlyph : "\uE710";
             }
             else
             {
@@ -306,10 +302,7 @@ public partial class RadialMenuControl : UserControl
             }
         }
         if (activeIndex == -1)
-        {
             HubText.Text = _defaultHubText;
-            HubIconBlock.Text = _defaultHubIcon;
-        }
     }
 
     public void SelectFirst()

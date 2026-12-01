@@ -72,6 +72,9 @@ public class RadialLifecycleTests
         var window = CreateWindow();
         var dial = Assert.IsType<RadialMenuControl>(window.FindName("RadialControl"));
         var hub = Assert.IsType<Border>(dial.FindName("CenterHub"));
+        var logo = Assert.IsType<Image>(dial.FindName("HubLogo"));
+        var logoSource = Assert.IsAssignableFrom<System.Windows.Media.Imaging.BitmapSource>(logo.Source);
+        Assert.Equal(128, logoSource.PixelWidth);
         var badge = Assert.IsType<TextBlock>(dial.FindName("ContextBadge"));
         var label = Assert.IsType<TextBlock>(dial.FindName("HubText"));
         var regular = new RadialMenu { Sectors = [new() { Label = "Custom shortcut", ActionId = "saved" }] };
@@ -90,6 +93,7 @@ public class RadialLifecycleTests
             Assert.Equal("MAIN MENU", badge.Text);
             dial.SelectFirst();
             Assert.Equal("Copy File Paths", label.Text);
+            Assert.Same(logoSource, logo.Source);
             Assert.False(window.IsDismissed);
         }
         finally { window.Dismiss(); }
@@ -98,6 +102,54 @@ public class RadialLifecycleTests
             System.Windows.Input.Mouse.PrimaryDevice, 0, System.Windows.Input.MouseButton.Left)
             { RoutedEvent = UIElement.MouseLeftButtonUpEvent });
     });
+
+    [Fact]
+    public Task LevelWheelAccumulatesSmallDeltasAndChangesOnePointPerNotch() => OnStaAsync(async () =>
+    {
+        var window = new LevelWindow("Test level", new TestLevel(), false, step: 5)
+        {
+            Left = -20000, Top = -20000, Opacity = 0, ShowActivated = false
+        };
+        var loaded = new TaskCompletionSource();
+        window.Loaded += (_, _) => loaded.SetResult();
+        window.Show();
+
+        try
+        {
+            await loaded.Task;
+            var knob = Assert.IsType<Grid>(window.FindName("Knob"));
+            var slider = Assert.IsType<Slider>(window.FindName("Slider"));
+            Assert.Equal(5, slider.SmallChange);
+            Assert.Equal(50, slider.Value);
+            Scroll(30);
+            Scroll(30);
+            Assert.Equal(50, slider.Value);
+            Scroll(60);
+            Assert.Equal(51, slider.Value);
+            Scroll(120);
+            Assert.Equal(52, slider.Value);
+            Scroll(-240);
+            Assert.Equal(50, slider.Value);
+
+            void Scroll(int delta) => knob.RaiseEvent(new System.Windows.Input.MouseWheelEventArgs(
+                System.Windows.Input.Mouse.PrimaryDevice, 0, delta)
+                { RoutedEvent = UIElement.MouseWheelEvent });
+        }
+        finally { window.Dismiss(); }
+    });
+
+    private sealed class TestLevel : ISystemLevel
+    {
+        public Task<IReadOnlyList<LevelDevice>> DiscoverAsync(CancellationToken token) =>
+            Task.FromResult<IReadOnlyList<LevelDevice>>([new("test", "Test device")]);
+
+        public Task<LevelReading> ReadAsync(string device, CancellationToken token) =>
+            Task.FromResult(new LevelReading(50));
+
+        public Task SetAsync(string device, double percent, CancellationToken token) => Task.CompletedTask;
+
+        public Task ToggleMuteAsync(string device, CancellationToken token) => Task.CompletedTask;
+    }
 
     [Fact]
     public Task ClosingWithDeactivationAndRepeatedSelectionClosesAndExecutesOnce() => OnSta(() =>
