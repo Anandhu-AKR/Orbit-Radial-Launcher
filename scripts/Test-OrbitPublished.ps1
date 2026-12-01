@@ -1106,17 +1106,23 @@ function Test-DialRotation($Dashboard) {
 
     Move-OverDialSector $dial 3 4
     Wait-Status $dial 'Orbit.Radial.Highlight' 'All Apps'
-    Send-OwnedKeys $dial @(0x11,0x10,0x27)
-    $null = Wait-For 'Ctrl+Shift+Right restores the outer pin' {
+    $pinAfterWheel = $pin.Current.BoundingRectangle
+    Send-OwnedKeys $dial @(0x11,0x10,0x53)
+    $null = Wait-For 'Ctrl+Shift+S restores the outer pin' {
         $bounds = $pin.Current.BoundingRectangle
         [Math]::Abs($bounds.Left - $pinBefore.Left) -lt 2 -and [Math]::Abs($bounds.Top - $pinBefore.Top) -lt 2
     }
     if ($allApps.Current.BoundingRectangle -ne $settledApp) {
         throw 'The outer ring keyboard shortcut moved the inner ring.'
     }
+    Send-OwnedKeys $dial @(0x11,0x10,0x57)
+    $null = Wait-For 'Ctrl+Shift+W rotates the outer pin back' {
+        $bounds = $pin.Current.BoundingRectangle
+        [Math]::Abs($bounds.Left - $pinAfterWheel.Left) -lt 2 -and [Math]::Abs($bounds.Top - $pinAfterWheel.Top) -lt 2
+    }
     $null = [OrbitSmokeNative]::SetCursorPos([int]$centerX, [int]($dialBounds.Top + $dialBounds.Height / 2))
-    Send-OwnedKeys $dial @(0x11,0x27)
-    $null = Wait-For 'Ctrl+Right restores the inner ring' {
+    Send-OwnedKeys $dial @(0x11,0x53)
+    $null = Wait-For 'Ctrl+S restores the inner ring' {
         $bounds = $allApps.Current.BoundingRectangle
         [Math]::Abs($bounds.Left - $appBefore.Left) -lt 2 -and [Math]::Abs($bounds.Top - $appBefore.Top) -lt 2
     }
@@ -1124,7 +1130,7 @@ function Test-DialRotation($Dashboard) {
     Send-OwnedKeys $dial @(0x0D)
     $apps = Wait-For 'Enter opened the keyboard-highlighted application picker' { Find-Window 'Orbit All Applications' }
     Send-OwnedKeys $apps @(0x1B)
-    'PASS independent rings, pointer selection, Ctrl+arrow rotation, and Enter selection'
+    'PASS independent rings, pointer selection, Ctrl+W/S rotation, and Enter selection'
 }
 
 function Find-ContextEditorItem([string]$Name) {

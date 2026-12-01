@@ -399,10 +399,10 @@ public partial class RadialMenuWindow : OverlayWindow
             return;
         }
         var modifiers = Keyboard.Modifiers;
-        if (e.Key is Key.Left or Key.Right &&
+        if (e.Key is Key.W or Key.S &&
             modifiers is WpfModifiers.Control or (WpfModifiers.Control | WpfModifiers.Shift))
         {
-            RadialControl.RotateWithKeyboard(e.Key == Key.Right ? 1 : -1,
+            RadialControl.RotateWithKeyboard(e.Key == Key.S ? 1 : -1,
                 outer: modifiers.HasFlag(WpfModifiers.Shift));
             e.Handled = true;
             return;

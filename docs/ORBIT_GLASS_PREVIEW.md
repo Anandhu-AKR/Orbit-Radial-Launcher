@@ -1,5 +1,13 @@
 # Orbit Glass preview
 
+## Ctrl+W and Ctrl+S
+
+In Preview 18, **Ctrl+W** turns the inner dial counterclockwise and **Ctrl+S** turns it clockwise. Add **Shift** to turn the outer pinned-app ring. Plain arrow keys move the highlight, and **Enter** runs the highlighted action.
+
+Open **Orbit-keyboard-preview-18.exe** from the existing Current folder after exiting the older Orbit from the tray.
+
+Debug and Release each passed 122 tests. The packaged Windows sandbox verified the updated shortcuts, Enter selection, and wheel rotation.
+
 ## Keyboard turns and responsive scrolling
 
 Preview 17 adds **Ctrl+Left / Ctrl+Right** to turn the inner dial and **Ctrl+Shift+Left / Ctrl+Shift+Right** to turn the outer pinned-app ring when it is present. A keyboard turn highlights an action on that ring. **Enter** runs the highlight, plain arrow keys move the highlight, and **Esc** closes the dial.
