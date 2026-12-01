@@ -12,7 +12,7 @@
     <a href="https://dotnet.microsoft.com/download/dotnet/10.0"><img src="https://img.shields.io/badge/.NET-10.0_LTS-512BD4?style=flat-square&logo=dotnet&logoColor=white" alt=".NET 10" /></a>
     <img src="https://img.shields.io/badge/Platform-Windows_11_|_10_x64-0078D4?style=flat-square&logo=windows&logoColor=white" alt="Windows" />
     <img src="https://img.shields.io/badge/Architecture-WPF_|_MVVM-1B1F23?style=flat-square" alt="WPF MVVM" />
-    <img src="https://img.shields.io/badge/Typography-Satoshi-000000?style=flat-square" alt="Satoshi Typography" />
+    <img src="https://img.shields.io/badge/Typography-Inter_Display-000000?style=flat-square" alt="Inter Display typography" />
     <img src="https://img.shields.io/badge/Security-Windows_DPAPI-107C41?style=flat-square" alt="Windows DPAPI" />
   </p>
 
@@ -38,11 +38,12 @@
 
 **Orbit** brings fluid, rotary interaction to Windows desktop productivity. Designed with a minimal translucent glass aesthetic and powered by native Windows APIs, Orbit summons a customizable radial action menu directly beneath your mouse cursor.
 
-Orbit is **local-first**, blazing fast, and requires zero cloud accounts. It complements your application-native hotkeys by dynamically offering context-sensitive actions based on what you currently have selected.
+Orbit is **local-first** and runs without a cloud account. It complements your application-native hotkeys by dynamically offering context-sensitive actions based on what you currently have selected.
 
 - **Fluid Radial Navigation**: Instant 4 to 12 sector circular menus with nested submenus, outer-ring pinned apps, and smooth vector rendering.
 - **Context-Aware Engine**: Inspects active text, URLs, files, or folders via Windows UI Automation and File Explorer COM to present immediate contextual actions.
 - **Quick Text Snippets**: Instant template snippets (`{{date}}`, `{{time}}`, `{{clipboard}}`) encrypted at rest via Windows DPAPI.
+- **Applications picker**: Search by name, browse running or recent apps, and press Enter to open the selected result.
 - **App Switcher & Hardware Controls**: Modern Alt+Space window switcher, smooth rotary audio volume, microphone, and hardware monitor brightness controls (DDC/CI).
 
 ---
@@ -53,7 +54,7 @@ Orbit is **local-first**, blazing fast, and requires zero cloud accounts. It com
 |---|---|
 | **Contextual Radial Dial** | Summons around your cursor. Seamlessly toggle between contextual actions and your main menu with <kbd>Tab</kbd> or by clicking the central hub. |
 | **Outer Ring & Quick Pins** | Pin frequently used applications, folders, or entire drive roots directly to the outer ring for single-flick access. |
-| **Personal Quick Text** | Global snippet picker (<kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>Q</kbd>). Search, copy, or paste sensitive passwords, tokens, and templates protected with machine-bound DPAPI. |
+| **Personal Quick Text** | Global snippet picker (<kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>Q</kbd>). Search, copy, or paste saved snippets. Use Windows DPAPI to protect sensitive snippets at rest. |
 | **Global Keyboard Shortcuts** | Rock-solid native Win32 WndProc message pump hotkeys with conflict handling and a panic kill-switch. |
 | **Multi-Step Workflows** | Sequential desktop automation engine supporting terminal launches, hotkey injection, file operations, and delays. |
 | **Hardware & System Dials** | Precise rotary sliders for master volume, microphone level, and hardware monitor brightness. |
@@ -92,13 +93,13 @@ dotnet run --project .\src\Orbit.App\Orbit.App.csproj -- --sandbox
 
 ### Build & Test Suite
 
-Orbit includes an exhaustive test suite covering STA overlay coordination, DPAPI security, workflow execution, and typography:
+Orbit includes automated tests covering STA overlay coordination, DPAPI security, workflow execution, and typography:
 
 ```powershell
 # Build solution
 dotnet build .\Orbit.sln -c Release
 
-# Execute test suite (98 passing tests)
+# Run the automated tests
 dotnet test .\Orbit.sln -c Release
 
 # Publish standalone x64 release
@@ -117,18 +118,18 @@ Orbit/
 │   ├── Orbit.Core/           # Pure domain models, action contracts & interfaces
 │   ├── Orbit.Windows/        # Win32 P/Invoke, WndProc hotkeys, UI Automation & DPAPI
 │   ├── Orbit.Infrastructure/ # SQLite persistence, migrations & template engine
-│   ├── Orbit.Radial/         # Vector radial geometry, hit-testing & Satoshi canvas rendering
+│   ├── Orbit.Radial/         # Vector radial geometry, hit-testing & WPF dial rendering
 │   ├── Orbit.Actions/        # Action executor registry, app launcher & shortcut injector
 │   ├── Orbit.Workflows/      # Sequential multi-step workflow automation engine
 │   └── Orbit.App/            # WPF UI shell, ViewModels, translucent glass overlays & host
-└── tests/                    # 98 comprehensive unit, integration & STA lifecycle tests
+└── tests/                    # Unit, integration and STA lifecycle tests
 ```
 
-- **Framework**: .NET 10 LTS (`net10.0-windows`), WPF, C# 13
+- **Framework**: .NET 10 LTS (`net10.0-windows`), WPF and C#
 - **State & Data**: SQLite (`Microsoft.Data.Sqlite`) with zero-config auto-migration
 - **MVVM Toolkit**: `CommunityToolkit.Mvvm`
-- **Typography**: Embedded official Indian Type Foundry Fontshare **Satoshi** family (Light 300, Regular 400, Medium 500, Bold 700) with Segoe UI fallback
-- **Security**: Local DPAPI (`CryptProtectData`) encryption for sensitive clipboard snippets and tokens
+- **Typography**: Bundled Inter Display with a Segoe UI fallback
+- **Security**: Windows DPAPI protection for snippets marked as protected
 
 ---
 
@@ -145,7 +146,6 @@ Comprehensive guides are available in the [`docs/`](docs/) directory:
 
 ---
 
-## License & Credits
+## Fonts and credits
 
-- **Orbit**: Licensed under the [MIT License](LICENSE) (or application terms).
-- **Typography**: Uses the **Satoshi** typeface by Deni Anggara, published by [Indian Type Foundry / Fontshare](https://www.fontshare.com/fonts/satoshi) under the ITF Free Font License.
+The bundled font notices cover [Inter](assets/fonts/OFL-Inter.txt), [Satoshi](assets/fonts/LICENSE-Satoshi.txt), [Manrope](assets/fonts/OFL-Manrope.txt), and [JetBrains Mono](assets/fonts/OFL-JetBrainsMono.txt).

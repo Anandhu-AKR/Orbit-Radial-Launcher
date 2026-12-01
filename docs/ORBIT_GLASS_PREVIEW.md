@@ -1,5 +1,13 @@
 # Orbit Glass preview
 
+## Applications picker
+
+In preview 8, **Applications → All Apps** opens with search ready. Exact and prefix name matches appear first. Use **All**, **Running**, **Recent**, or **Pinned** to narrow the list. Press **↑** or **↓** to select while the search field stays focused, then press **Enter**. You can also double-click a result or click **Open**. For a running window, the button reads **Switch to**.
+
+**Pin to dial** is beside Open. Expand **More options** to pin a folder or drive or to browse for a portable executable.
+
+Debug and Release each passed 106 tests. The published Windows sandbox verified the empty search state, arrow-key selection, Enter launching Notepad, pinning an app and opening it from the outer ring, and pinning a folder and drive through More options.
+
 ## Main menu access and pointer feedback
 
 In preview 7, click **MAIN MENU** in the contextual dial's center or press **Tab** to show the regular menu for the original application. Click **CONTEXT MENU** or press **Tab** to return while the captured selection is current. The same window stays open. The shortcut continues to respect the shared or dedicated context setting.

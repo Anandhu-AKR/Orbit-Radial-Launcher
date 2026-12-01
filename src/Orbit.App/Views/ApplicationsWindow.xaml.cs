@@ -63,7 +63,11 @@ public partial class ApplicationsWindow : OverlayWindow
         }
         catch (Exception e) when (e is System.IO.IOException or System.Data.Common.DbException or UnauthorizedAccessException)
         {
-            if (CanInteract) Status.Text = "Orbit could not finish loading the application library.";
+            if (CanInteract)
+            {
+                EmptyState.Text = "Orbit could not load the application library.";
+                Status.Text = "Reopen Applications to try again.";
+            }
         }
     }
 
@@ -83,16 +87,35 @@ public partial class ApplicationsWindow : OverlayWindow
             _ => _installed.Concat(_activity.Where(item => !_installed.Any(entry => entry.Action?.Target == item.Target))
                 .Select(ResolveHistory))
         };
-        var matched = entries.Where(item => item.Name.Contains(query, StringComparison.CurrentCultureIgnoreCase) ||
-            item.Source.Contains(query, StringComparison.CurrentCultureIgnoreCase)).ToArray();
+        var terms = query.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        var matched = terms.Length == 0 ? entries.ToArray() : entries
+            .Select(item => (Item: item, Rank: SearchRank(item.Name, item.Source, query, terms)))
+            .Where(result => result.Rank >= 0).OrderBy(result => result.Rank).Select(result => result.Item).ToArray();
         Items.ItemsSource = matched;
         var requested = selectedTarget == null ? -1 :
             Array.FindIndex(matched, item => string.Equals(item.Action?.Target, selectedTarget, StringComparison.OrdinalIgnoreCase));
         Items.SelectedIndex = matched.Length == 0 ? -1 : Math.Max(0, requested);
         var pins = _activity.Count(item => item.Favourite);
-        Status.Text = matched.Length == 0 ? "No apps or locations match this view." :
-            $"{matched.Length} items  ·  {pins} pinned";
+        EmptyState.Visibility = matched.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
+        EmptyState.Text = query.Length != 0 ? "No matches. Try a different search." : Mode.SelectedIndex switch
+        {
+            1 => "No running windows.",
+            2 => "Recently opened apps and locations will appear here.",
+            3 => "Pin an app or location to find it here.",
+            _ => "No applications found."
+        };
+        Status.Text = $"{matched.Length} {(matched.Length == 1 ? "result" : "results")}  ·  {pins} pinned";
         UpdateButtons();
+    }
+
+    internal static int SearchRank(string name, string source, string query, IReadOnlyList<string> terms)
+    {
+        const StringComparison comparison = StringComparison.CurrentCultureIgnoreCase;
+        if (name.Equals(query, comparison)) return 0;
+        if (name.StartsWith(query, comparison)) return 1;
+        if (name.Contains(query, comparison)) return 2;
+        if (terms.All(term => name.Contains(term, comparison))) return 3;
+        return terms.All(term => name.Contains(term, comparison) || source.Contains(term, comparison)) ? 4 : -1;
     }
 
     private Entry ResolveHistory(ApplicationHistoryItem item) => _installed.FirstOrDefault(entry => entry.Action?.Target == item.Target)
@@ -118,6 +141,7 @@ public partial class ApplicationsWindow : OverlayWindow
     private void UpdateButtons()
     {
         OpenButton.IsEnabled = Items.SelectedItem is Entry;
+        OpenButton.Content = Items.SelectedItem is Entry { Action: null } ? "Switch to" : "Open";
         PinLocation.IsEnabled = _ready && !_savingPin && !_browsing;
         Favourite.IsEnabled = !_savingPin && Items.SelectedItem is Entry { Action: not null };
         Favourite.Content = Items.SelectedItem is Entry { Action: { } action } &&
@@ -218,12 +242,28 @@ public partial class ApplicationsWindow : OverlayWindow
     protected override async void OnPreviewKeyDown(KeyEventArgs e)
     {
         base.OnPreviewKeyDown(e);
-        if (e.Key == Key.Escape) { e.Handled = true; Dismiss(); }
-        if (e.Key == Key.Enter) { e.Handled = true; await OpenAsync(Items.SelectedItem as Entry); }
-        if (e.Key == Key.Down && SearchBox.IsKeyboardFocused && Items.Items.Count != 0)
+        if (e.Key == Key.Escape)
         {
             e.Handled = true;
-            (Items.ItemContainerGenerator.ContainerFromIndex(0) as ListBoxItem)?.Focus();
+            Dismiss();
+        }
+        else if (e.Key == Key.F && Keyboard.Modifiers == System.Windows.Input.ModifierKeys.Control)
+        {
+            e.Handled = true;
+            SearchBox.Focus();
+            SearchBox.SelectAll();
+        }
+        else if (e.Key == Key.Enter && (SearchBox.IsKeyboardFocusWithin || Items.IsKeyboardFocusWithin))
+        {
+            e.Handled = true;
+            await OpenAsync(Items.SelectedItem as Entry);
+        }
+        else if (SearchBox.IsKeyboardFocusWithin && Items.Items.Count > 0 && e.Key is Key.Down or Key.Up)
+        {
+            e.Handled = true;
+            Items.SelectedIndex = Math.Clamp(Items.SelectedIndex + (e.Key == Key.Down ? 1 : -1),
+                0, Items.Items.Count - 1);
+            Items.ScrollIntoView(Items.SelectedItem);
         }
     }
 }

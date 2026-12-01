@@ -96,6 +96,18 @@ public sealed class AssignmentTests
         Assert.DoesNotContain(actions, action => action.Id is "ctx.file.copy_paths" or "fixture.not_available");
     });
 
+    [Theory]
+    [InlineData("NOTEPAD", "Windows app", "notepad", 0)]
+    [InlineData("Notepad++", "Start Menu", "notepad", 1)]
+    [InlineData("Windows Notepad", "Windows app", "notepad", 2)]
+    [InlineData("Windows Notepad", "Windows app", "notepad windows", 3)]
+    [InlineData("Notepad", "Windows app", "notepad windows", 4)]
+    [InlineData("Calculator", "Windows app", "notepad", -1)]
+    public void ApplicationSearchRanksNamesAheadOfSourceMatches(string name, string source, string query, int rank)
+    {
+        Assert.Equal(rank, Orbit.App.Views.ApplicationsWindow.SearchRank(name, source, query, query.Split(' ')));
+    }
+
     [Fact]
     public Task DialPinsPersistInOrderAndRespectTheOuterRingCapacity() => InDatabase(async database =>
     {

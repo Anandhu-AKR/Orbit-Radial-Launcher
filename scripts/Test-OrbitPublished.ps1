@@ -705,6 +705,26 @@ function Test-PinnedDial($Dashboard) {
     Wait-Status $dial 'Orbit.Radial.Pin.0' 'Add pins'
     Invoke-Sector $dial 0
     $apps = Wait-For 'All Apps' { Find-Window 'Orbit All Applications' }
+    $results = Wait-For 'picker results' { Find-Control $apps 'Orbit.Applications.Results' }
+    Set-Field $apps 'SearchBox' 'orbit-fixture-no-application-match'
+    $null = Wait-For 'search empty state' { Find-Named $apps 'No matches. Try a different search.' }
+    $open = Find-Control $apps 'Orbit.Applications.Open'
+    if ($open.Current.IsEnabled) { throw 'Open was enabled with no matching application.' }
+    Set-Field $apps 'SearchBox' 'n'
+    $selection = $results.GetCurrentPattern([Windows.Automation.SelectionPattern]::Pattern)
+    $first = Wait-For 'first matching application' { $selection.Current.GetSelection() | Select-Object -First 1 }
+    $search = Find-Control $apps 'SearchBox'
+    Send-OwnedKeys $apps @(0x28) $search
+    $null = Wait-For 'Down selects the next result' {
+        $current = $selection.Current.GetSelection() | Select-Object -First 1
+        $current -and -not [Windows.Automation.Automation]::Compare($current, $first)
+    }
+    Send-OwnedKeys $apps @(0x26) $search
+    $null = Wait-For 'Up returns to the best result' {
+        $current = $selection.Current.GetSelection() | Select-Object -First 1
+        $current -and [Windows.Automation.Automation]::Compare($current, $first)
+    }
+    'PASS Applications search empty state, disabled Open button, and arrow selection'
     Set-Field $apps 'SearchBox' 'notepad'
     $null = Wait-For 'Notepad and available pin button' {
         $button = Find-Control $apps 'Orbit.Applications.Pin'
@@ -712,7 +732,19 @@ function Test-PinnedDial($Dashboard) {
     }
     Invoke-Control $apps 'Orbit.Applications.Pin'
     Wait-Status $apps 'Orbit.Applications.Pin' 'Unpin from dial'
-    Send-OwnedKeys $apps @(0x1B)
+    if (-not (Get-Process notepad -ErrorAction SilentlyContinue)) {
+        Send-OwnedKeys $apps @(0x0D) $search
+        $launched = Wait-For 'Enter launched Notepad from the picker' {
+            Get-Process notepad -ErrorAction SilentlyContinue |
+                Where-Object MainWindowHandle -ne ([IntPtr]::Zero) | Select-Object -First 1
+        }
+        $null = [OrbitSmokeNative]::CloseOwnedWindow($launched.MainWindowHandle, $launched.Id)
+        $null = Wait-For 'controlled Notepad window closed' {
+            $active = Get-Process -Id $launched.Id -ErrorAction SilentlyContinue
+            (-not $active) -or $active.MainWindowHandle -eq [IntPtr]::Zero
+        }
+        'PASS Enter opened the selected application'
+    } else { Send-OwnedKeys $apps @(0x1B) }
     $null = Wait-For 'application picker closed' { -not (Find-Window 'Orbit All Applications') }
 
     Show-DialForPinnedTest $Dashboard
@@ -802,6 +834,8 @@ function Select-NativeFolder($dialog, [string]$Path) {
 }
 
 function Add-LocationPin($Apps, [string]$Path, [string]$Label) {
+    $more = Find-Control $Apps 'Orbit.Applications.More'
+    if ($more) { $more.GetCurrentPattern([Windows.Automation.ExpandCollapsePattern]::Pattern).Expand() }
     $button = Wait-For 'available Pin folder or drive button' {
         $candidate = Find-Control $Apps 'Orbit.Applications.PinLocation'
         if ($candidate -and $candidate.Current.IsEnabled) { $candidate }
