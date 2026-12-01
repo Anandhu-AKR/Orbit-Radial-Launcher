@@ -1,5 +1,13 @@
 # Orbit Glass preview
 
+## Touchpad fine tuning
+
+Preview 16 takes about 1.25 seconds for a turn on the default eight-sector dial. A new turn requires a pause of at least 450 ms between scroll events, so spaced-out momentum is less likely to start another turn. The dial uses a stationary shadow and updates the hover highlight after the turn settles. Its nearly transparent surface keeps wheel events on the dial as a gap passes under the pointer. Clicking during the turn still selects the sector at the pointer.
+
+Open **Orbit-touchpad-preview-16.exe** from the existing Current folder after exiting the older Orbit from the tray. For animated turns, enable **Animate radial opening and rotation** in Orbit Settings and **Animation effects** in Windows Accessibility.
+
+Debug and Release each passed 121 tests. The published Windows sandbox passed with default and forced software rendering. The test sent fractional scroll events, then spaced out the tail events to verify that they still moved the dial only one sector. Physical touchpad feel remains for manual verification.
+
 ## Touchpad scrolling
 
 Preview 15 turns the hovered ring by one sector per scroll burst. Fractional deltas add up to a step, and momentum events cannot queue another turn. Start a new swipe after the ring settles and scrolling has paused briefly. With default settings, an eight-sector ring takes about 900 ms per step.

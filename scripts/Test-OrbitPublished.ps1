@@ -1039,13 +1039,17 @@ function Test-DialRotation($Dashboard) {
         Send-DialWheel $dial $delta
         Start-Sleep -Milliseconds 15
     }
+    foreach ($pause in @(210, 320, 270, 330, 300)) {
+        Start-Sleep -Milliseconds $pause
+        Send-DialWheel $dial 120
+    }
     try { Wait-Status $dial 'Orbit.Radial.Highlight' 'Volume' }
     catch {
         Write-Host "Dial highlight after wheel: $((Find-Control $dial 'Orbit.Radial.Highlight').Current.Name)"
         Save-GlassCapture $dial $Dashboard 'radial-rotation-diagnostic'
         throw
     }
-    Start-Sleep -Milliseconds 1900
+    Start-Sleep -Milliseconds 1600
     if ((Find-Control $dial 'Orbit.Radial.Highlight').Current.Name -ne 'Volume') {
         throw 'One synthetic touchpad burst moved the main dial by more than one sector.'
     }

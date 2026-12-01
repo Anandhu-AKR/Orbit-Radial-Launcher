@@ -4,7 +4,6 @@ using System.Windows.Automation;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
-using System.Windows.Media.Effects;
 using System.Windows.Shapes;
 using Orbit.Core.Models;
 using Orbit.Radial.Rendering;
@@ -30,7 +29,7 @@ public partial class RadialMenuControl : UserControl
     private static readonly Point Center = new(200, 200);
     private readonly FontFamily _typeface;
     private const double OuterSectorSweep = 45;
-    private const int ScrollPauseMilliseconds = 250;
+    private const int ScrollPauseMilliseconds = 450;
     private int? _lastWheelTimestamp;
     private bool _wheelStepTaken;
     private readonly DialRing _innerRing = new(InnerAngleProperty);
@@ -175,11 +174,18 @@ public partial class RadialMenuControl : UserControl
         _sectorPaths.Clear();
         _innerRing.Labels.Clear();
         _outerRing.Labels.Clear();
+        DialShadow.Opacity = 0;
+        DialSurface.Visibility = Visibility.Collapsed;
 
         if (_menu == null || _menu.Sectors.Count == 0) return;
 
         double innerR = _menu.InnerRadius;
         bool hasOuterRing = _outerSectors.Count != 0;
+        var outerRadius = hasOuterRing ? 191 : _menu.OuterRadius;
+        // A layered WPF window passes input through pixels with zero alpha.
+        // Keep wheel events on the dial while a gap rotates beneath the pointer.
+        DialSurface.Width = DialSurface.Height = 2 * outerRadius;
+        DialSurface.Visibility = Visibility.Visible;
         var hub = Math.Max(1, Math.Min(innerR * 2 - 4, Math.Clamp(_glass.HubSize, 64, 96)));
         CenterHub.Width = CenterHub.Height = hub;
         CenterHub.CornerRadius = new CornerRadius(hub / 2);
@@ -198,8 +204,12 @@ public partial class RadialMenuControl : UserControl
             RenderSector(sector, 129, 191, start, start + OuterSectorSweep, outer: true);
         }
 
-        SectorsCanvas.Effect = SystemParameters.HighContrast ? null : new DropShadowEffect
-        { Direction = 270, BlurRadius = 15, ShadowDepth = 4, Opacity = Math.Clamp(_glass.Shadow, 0, 65) / 100d };
+        if (!SystemParameters.HighContrast)
+        {
+            DialShadow.Width = DialShadow.Height =
+                Math.Min(400, 2 * outerRadius + 18);
+            DialShadow.Opacity = Math.Clamp(_glass.Shadow, 0, 65) / 100d;
+        }
     }
 
     private void RenderSector(RadialSector sector, double innerR, double outerR, double startAngle, double endAngle, bool outer = false)
@@ -210,6 +220,7 @@ public partial class RadialMenuControl : UserControl
 
         var geom = RadialGeometry.CreateSectorGeometry(center, innerR + 1, outerR - 1,
             startAngle + _gap / 2, endAngle - _gap / 2, rounded: true);
+        geom.Freeze();
 
         var path = new Path
         {
@@ -299,8 +310,10 @@ public partial class RadialMenuControl : UserControl
         return new SolidColorBrush((Color)ColorConverter.ConvertFromString(color));
     }
 
-    private void OnMouseMove(object sender, MouseEventArgs e) =>
-        UpdatePointerHighlight(e.GetPosition(this));
+    private void OnMouseMove(object sender, MouseEventArgs e)
+    {
+        if (!IsRotating) UpdatePointerHighlight(e.GetPosition(this));
+    }
 
     private void OnMouseWheel(object sender, MouseWheelEventArgs e)
     {
@@ -322,6 +335,12 @@ public partial class RadialMenuControl : UserControl
         }
         _lastWheelTimestamp = timestamp;
 
+        if (!adjustVolume && (_wheelStepTaken || IsRotating))
+        {
+            _wheelStepTaken = true;
+            return true;
+        }
+
         var index = Hit(point);
         if (index < 0) return false;
         if (adjustVolume && AdjustSector?.Invoke((RadialSector)_sectorPaths[index].Tag, delta) == true)
@@ -337,18 +356,17 @@ public partial class RadialMenuControl : UserControl
         var otherRing = isOuter ? _innerRing : _outerRing;
         otherRing.Wheel.Reset();
 
-        if (ring.IsRotating) _wheelStepTaken = true;
-        if (_wheelStepTaken) return true;
+        if (_wheelStepTaken || IsRotating) return true;
         var steps = ring.Wheel.Add(delta);
         if (steps == 0) return true;
 
         _wheelStepTaken = true;
-        StopRotation(otherRing);
         var sweep = isOuter ? OuterSectorSweep : 360d / menu.SectorCount;
         var direction = Math.Sign(steps);
         if (!AnimateRotation || !SystemParameters.ClientAreaAnimation)
         {
             SetRotation(ring, ring.Rotation.Angle - direction * sweep);
+            RefreshPointerHighlight();
             return true;
         }
 
@@ -358,19 +376,23 @@ public partial class RadialMenuControl : UserControl
 
     private void AnimateRotationStep(DialRing ring, int direction, double sweep)
     {
+        UpdateHover(-1);
+        _hoveredIndex = -1;
         ring.IsRotating = true;
         var version = ++ring.Version;
         var current = ring.Rotation.Angle;
         var finish = current - direction * sweep;
-        var milliseconds = Math.Clamp(700 + _glass.AnimationMs + sweep * 1.6, 850, 1050);
+        var milliseconds = Math.Clamp(1000 + _glass.AnimationMs + sweep * 2.4, 1150, 1500);
         var animation = new DoubleAnimation(current, finish, TimeSpan.FromMilliseconds(milliseconds))
         {
-            EasingFunction = new SineEase { EasingMode = EasingMode.EaseInOut }
+            AccelerationRatio = 0.25,
+            DecelerationRatio = 0.35
         };
         animation.Completed += (_, _) =>
         {
             if (version != ring.Version) return;
             SetRotation(ring, finish);
+            RefreshPointerHighlight();
         };
         BeginAnimation(ring.AngleProperty, animation, HandoffBehavior.SnapshotAndReplace);
     }
@@ -378,7 +400,10 @@ public partial class RadialMenuControl : UserControl
     private void FreezeRotationAtPointer(object sender, MouseButtonEventArgs e)
     {
         if (IsRotating && e.ChangedButton is MouseButton.Left or MouseButton.Right && Hit(e.GetPosition(this)) >= 0)
+        {
             StopRotation();
+            UpdatePointerHighlight(e.GetPosition(this));
+        }
     }
 
     private void StopRotation()
@@ -403,13 +428,17 @@ public partial class RadialMenuControl : UserControl
     private void UpdateRotation(DialRing ring, double angle)
     {
         ring.Rotation.Angle = angle;
+        var transform = ring.Rotation.Value;
         foreach (var (origin, translation) in ring.Labels)
         {
-            var offset = ring.Rotation.Transform(origin) - origin;
+            var offset = transform.Transform(origin) - origin;
             translation.X = offset.X;
             translation.Y = offset.Y;
         }
+    }
 
+    private void RefreshPointerHighlight()
+    {
         if (IsVisible && _sectorPaths.Count > 0)
             UpdatePointerHighlight(Mouse.GetPosition(this));
     }
@@ -499,7 +528,9 @@ public partial class RadialMenuControl : UserControl
 
     public void SelectHighlighted()
     {
+        var wasRotating = IsRotating;
         StopRotation();
+        if (wasRotating) RefreshPointerHighlight();
         if (_hoveredIndex >= 0 && _hoveredIndex < _sectorPaths.Count &&
             _sectorPaths[_hoveredIndex].Tag is RadialSector { IsEnabled: true } sector)
             SectorSelected?.Invoke(this, sector);

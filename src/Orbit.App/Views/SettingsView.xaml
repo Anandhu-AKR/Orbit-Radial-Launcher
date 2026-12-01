@@ -19,7 +19,7 @@
                           IsChecked="{Binding Settings.StartMinimized}"
                           Foreground="{StaticResource TextPrimaryBrush}" Margin="0,0,0,12" />
 
-                <CheckBox Content="Animate radial opening"
+                <CheckBox Content="Animate radial opening and rotation"
                           IsChecked="{Binding Settings.AnimationsEnabled}"
                           Foreground="{StaticResource TextPrimaryBrush}" Margin="0,0,0,12" />
 
