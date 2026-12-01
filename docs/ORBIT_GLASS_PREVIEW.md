@@ -1,5 +1,13 @@
 # Orbit Glass preview
 
+## Independent ring scrolling
+
+Preview 13 rotates the ring beneath the pointer. In Applications, scrolling the outer pin ring keeps the inner actions in place. Scrolling the inner ring keeps the pins in place. The center and the gap between rings leave both rings in place.
+
+An eight-slot ring takes about 640 ms per step at the default setting, with a gradual start and stop. Open the preview with **Launch Orbit Rotation.cmd** from the existing Current folder.
+
+Debug and Release each passed 120 tests. The published Windows preview verified that each Applications ring stays in place while the other rotates, and that clicking a moved sector opens the intended picker. Main and contextual rotation also passed.
+
 ## Slower wheel rotation
 
 Preview 12 gives each sector a gradual start and stop. At the default animation setting, an eight-sector dial takes about 430 ms per step. Quick wheel movements can queue one extra step. A click or arrow-key selection stops the rotation so the sector stays in place while you choose.

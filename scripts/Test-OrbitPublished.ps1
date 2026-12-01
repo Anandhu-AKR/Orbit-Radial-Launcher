@@ -999,13 +999,13 @@ function Test-SectorLocation($Dashboard, [string]$SandboxId) {
     'PASS right-click assigned a folder directly to a main sector, the action picker assigned a drive to another, and the saved main dial opened the folder.'
 }
 
-function Move-OverDialSector($Dial, [int]$Index, [int]$Count) {
+function Move-OverDialSector($Dial, [int]$Index, [int]$Count, [double]$Radius = 0.2875, [double]$Offset = 0.5) {
     if ($Dial.Current.ProcessId -ne $app.Id) { throw 'The dial is not owned by the sandbox.' }
     $handle = [IntPtr]$Dial.Current.NativeWindowHandle
     $bounds = $Dial.Current.BoundingRectangle
-    $angle = ($Index + 0.5) * 2 * [Math]::PI / $Count
-    $x = [int]($bounds.Left + (0.5 + 0.2875 * [Math]::Sin($angle)) * $bounds.Width)
-    $y = [int]($bounds.Top + (0.5 - 0.2875 * [Math]::Cos($angle)) * $bounds.Height)
+    $angle = ($Index + $Offset) * 2 * [Math]::PI / $Count
+    $x = [int]($bounds.Left + (0.5 + $Radius * [Math]::Sin($angle)) * $bounds.Width)
+    $y = [int]($bounds.Top + (0.5 - $Radius * [Math]::Cos($angle)) * $bounds.Height)
     $null = Wait-For 'dial surface at the pointer target' { [OrbitSmokeNative]::WindowAt($x, $y) -eq $handle }
     $null = [OrbitSmokeNative]::SetCursorPos($x, $y)
 }
@@ -1049,23 +1049,46 @@ function Test-DialRotation($Dashboard) {
         Save-GlassCapture $dial $Dashboard 'radial-rotated'
     }
     Click-DialSectorAtPointer $dial
-    $null = Wait-For 'rotated Applications sector opened the right submenu' { Find-Named $dial 'All Apps' }
+    $allApps = Wait-For 'rotated Applications sector opened the right submenu' { Find-Named $dial 'All Apps' }
     $pin = Wait-For 'pin sector in the Applications outer ring' { Find-Control $dial 'Orbit.Radial.Pin.0' }
-    $before = $pin.Current.BoundingRectangle
+    $pinBefore = $pin.Current.BoundingRectangle
+    $appBefore = $allApps.Current.BoundingRectangle
+    $dialBounds = $dial.Current.BoundingRectangle
+    $centerX = $dialBounds.Left + $dialBounds.Width / 2
+    $expectedX = 2 * $centerX - ($appBefore.Left + $appBefore.Width / 2)
+    $expectedY = $appBefore.Top + $appBefore.Height / 2
+
     Move-OverDialSector $dial 0 4
     Wait-Status $dial 'Orbit.Radial.Highlight' 'All Apps'
     Send-DialWheel $dial 120
-    $null = Wait-For 'outer ring moved with the Applications submenu' {
-        $bounds = $pin.Current.BoundingRectangle
-        $bounds.Left -lt $before.Left - 40 -and $bounds.Top -gt $before.Top + 40
-    }
     Wait-Status $dial 'Orbit.Radial.Highlight' 'Running windows'
+    $null = Wait-For 'Applications inner ring finishes rotating' {
+        $bounds = $allApps.Current.BoundingRectangle
+        [Math]::Abs($bounds.Left + $bounds.Width / 2 - $expectedX) -lt 3 -and
+            [Math]::Abs($bounds.Top + $bounds.Height / 2 - $expectedY) -lt 3
+    }
+    if ($pin.Current.BoundingRectangle -ne $pinBefore) {
+        throw 'Scrolling the Applications inner ring moved the outer pin.'
+    }
+
+    $settledApp = $allApps.Current.BoundingRectangle
+    Move-OverDialSector $dial 0 8 0.4 0
+    Send-DialWheel $dial 120
+    $null = Wait-For 'outer ring moves independently when hovered' {
+        $bounds = $pin.Current.BoundingRectangle
+        $bounds.Left -lt $pinBefore.Left - 40 -and $bounds.Top -gt $pinBefore.Top + 20
+    }
+    $appAfter = $allApps.Current.BoundingRectangle
+    if ([Math]::Abs($appAfter.Left - $settledApp.Left) -gt 3 -or [Math]::Abs($appAfter.Top - $settledApp.Top) -gt 3) {
+        throw 'Scrolling the Applications outer ring moved the inner ring.'
+    }
+
     Move-OverDialSector $dial 3 4
     Wait-Status $dial 'Orbit.Radial.Highlight' 'All Apps'
     Click-DialSectorAtPointer $dial
     $apps = Wait-For 'rotated All Apps sector opened the application picker' { Find-Window 'Orbit All Applications' }
     Send-OwnedKeys $apps @(0x1B)
-    'PASS wheel rotation on the main dial and Applications submenu, including the outer ring and pointer clicks after rotation'
+    'PASS wheel rotation on the main dial and Applications submenu, including independent rings and pointer clicks after rotation'
 }
 
 function Test-ContextSettings($Dashboard, [string]$SandboxId) {
