@@ -1,5 +1,13 @@
 # Orbit Glass preview
 
+## Touchpad scrolling
+
+Preview 15 turns the hovered ring by one sector per scroll burst. Fractional deltas add up to a step, and momentum events cannot queue another turn. Start a new swipe after the ring settles and scrolling has paused briefly. With default settings, an eight-sector ring takes about 900 ms per step.
+
+Open **Orbit-touchpad-preview.exe** from the existing Current folder after exiting the older Orbit from the tray.
+
+Debug and Release each passed 121 tests. The published Windows sandbox sent fractional wheel deltas followed by a momentum burst and confirmed that the dial moved one sector. It also verified independent rotation in Applications. Physical touchpad input remains unverified.
+
 ## Edit contextual sectors in the dial
 
 Preview 14 lets you right-click a contextual sector or click **Add action** on an empty sector. The picker shows actions compatible with the active context. Folder actions include **Terminal Here**, **Copy Folder Path**, and **Copy Folder Name**.

@@ -30,6 +30,9 @@ public partial class RadialMenuControl : UserControl
     private static readonly Point Center = new(200, 200);
     private readonly FontFamily _typeface;
     private const double OuterSectorSweep = 45;
+    private const int ScrollPauseMilliseconds = 250;
+    private int? _lastWheelTimestamp;
+    private bool _wheelStepTaken;
     private readonly DialRing _innerRing = new(InnerAngleProperty);
     private readonly DialRing _outerRing = new(OuterAngleProperty);
 
@@ -55,7 +58,6 @@ public partial class RadialMenuControl : UserControl
         public RotateTransform Rotation { get; } = new(0, Center.X, Center.Y);
         public List<(Point Origin, TranslateTransform Translation)> Labels { get; } = [];
         public WheelNotches Wheel { get; } = new();
-        public int QueuedStep { get; set; }
         public int Version { get; set; }
         public bool IsRotating { get; set; }
     }
@@ -303,13 +305,23 @@ public partial class RadialMenuControl : UserControl
     private void OnMouseWheel(object sender, MouseWheelEventArgs e)
     {
         if (!WheelRotationEnabled) return;
-        e.Handled = RotateWheel(e.GetPosition(this), e.Delta,
+        e.Handled = RotateWheel(e.GetPosition(this), e.Delta, e.Timestamp,
             Keyboard.Modifiers == System.Windows.Input.ModifierKeys.Shift);
     }
 
-    internal bool RotateWheel(Point point, int delta, bool adjustVolume = false)
+    internal bool RotateWheel(Point point, int delta, int timestamp, bool adjustVolume = false)
     {
         if (_menu is not { SectorCount: > 0 } menu) return false;
+        // WPF delivers both mouse and touchpad scrolling as wheel deltas. A touchpad's
+        // momentum can keep sending those deltas after the user's fingers leave the pad.
+        if (_lastWheelTimestamp is not int previous || unchecked((uint)(timestamp - previous)) >= ScrollPauseMilliseconds)
+        {
+            _wheelStepTaken = false;
+            _innerRing.Wheel.Reset();
+            _outerRing.Wheel.Reset();
+        }
+        _lastWheelTimestamp = timestamp;
+
         var index = Hit(point);
         if (index < 0) return false;
         if (adjustVolume && AdjustSector?.Invoke((RadialSector)_sectorPaths[index].Tag, delta) == true)
@@ -324,26 +336,22 @@ public partial class RadialMenuControl : UserControl
         var ring = isOuter ? _outerRing : _innerRing;
         var otherRing = isOuter ? _innerRing : _outerRing;
         otherRing.Wheel.Reset();
-        StopRotation(otherRing);
 
+        if (ring.IsRotating) _wheelStepTaken = true;
+        if (_wheelStepTaken) return true;
         var steps = ring.Wheel.Add(delta);
         if (steps == 0) return true;
 
+        _wheelStepTaken = true;
+        StopRotation(otherRing);
         var sweep = isOuter ? OuterSectorSweep : 360d / menu.SectorCount;
+        var direction = Math.Sign(steps);
         if (!AnimateRotation || !SystemParameters.ClientAreaAnimation)
         {
-            SetRotation(ring, ring.Rotation.Angle - steps * sweep);
+            SetRotation(ring, ring.Rotation.Angle - direction * sweep);
             return true;
         }
 
-        if (ring.IsRotating)
-        {
-            ring.QueuedStep = Math.Clamp(ring.QueuedStep + steps, -1, 1);
-            return true;
-        }
-
-        var direction = Math.Sign(steps);
-        ring.QueuedStep = Math.Clamp(steps - direction, -1, 1);
         AnimateRotationStep(ring, direction, sweep);
         return true;
     }
@@ -354,7 +362,7 @@ public partial class RadialMenuControl : UserControl
         var version = ++ring.Version;
         var current = ring.Rotation.Angle;
         var finish = current - direction * sweep;
-        var milliseconds = Math.Clamp(440 + _glass.AnimationMs + sweep * 1.45, 580, 820);
+        var milliseconds = Math.Clamp(700 + _glass.AnimationMs + sweep * 1.6, 850, 1050);
         var animation = new DoubleAnimation(current, finish, TimeSpan.FromMilliseconds(milliseconds))
         {
             EasingFunction = new SineEase { EasingMode = EasingMode.EaseInOut }
@@ -362,9 +370,7 @@ public partial class RadialMenuControl : UserControl
         animation.Completed += (_, _) =>
         {
             if (version != ring.Version) return;
-            var queued = ring.QueuedStep;
             SetRotation(ring, finish);
-            if (queued != 0) AnimateRotationStep(ring, queued, sweep);
         };
         BeginAnimation(ring.AngleProperty, animation, HandoffBehavior.SnapshotAndReplace);
     }
@@ -390,7 +396,6 @@ public partial class RadialMenuControl : UserControl
     {
         ring.Version++;
         ring.IsRotating = false;
-        ring.QueuedStep = 0;
         SetValue(ring.AngleProperty, angle % 360);
         BeginAnimation(ring.AngleProperty, null);
     }

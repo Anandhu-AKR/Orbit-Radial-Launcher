@@ -1035,13 +1035,21 @@ function Test-DialRotation($Dashboard) {
     $dial = Wait-For 'main dial for rotation' { Find-Window 'Orbit Radial Menu' }
     Move-OverDialSector $dial 0 8
     Wait-Status $dial 'Orbit.Radial.Highlight' 'Applications'
-    Send-DialWheel $dial 120
+    foreach ($delta in @(30, 30, 30, 30, 120, 120, 120)) {
+        Send-DialWheel $dial $delta
+        Start-Sleep -Milliseconds 15
+    }
     try { Wait-Status $dial 'Orbit.Radial.Highlight' 'Volume' }
     catch {
         Write-Host "Dial highlight after wheel: $((Find-Control $dial 'Orbit.Radial.Highlight').Current.Name)"
         Save-GlassCapture $dial $Dashboard 'radial-rotation-diagnostic'
         throw
     }
+    Start-Sleep -Milliseconds 1900
+    if ((Find-Control $dial 'Orbit.Radial.Highlight').Current.Name -ne 'Volume') {
+        throw 'One synthetic touchpad burst moved the main dial by more than one sector.'
+    }
+    'PASS fractional wheel deltas and momentum move the dial by just one sector'
     Move-OverDialSector $dial 7 8
     Wait-Status $dial 'Orbit.Radial.Highlight' 'Applications'
     if ($ScreenshotDirectory) {

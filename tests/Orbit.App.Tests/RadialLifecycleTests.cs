@@ -84,12 +84,12 @@ public class RadialLifecycleTests
         var initial = AtAngle(100, 180d / count);
 
         Assert.Equal(0, dial.Hit(initial));
-        Assert.False(dial.RotateWheel(new Point(200, 200), 120));
+        Assert.False(dial.RotateWheel(new Point(200, 200), 120, 0));
         Assert.Equal(0, dial.Hit(initial));
-        dial.RotateWheel(initial, 30);
-        dial.RotateWheel(initial, 30);
+        dial.RotateWheel(initial, 30, 20);
+        dial.RotateWheel(initial, 30, 40);
         Assert.Equal(0, dial.Hit(initial));
-        dial.RotateWheel(initial, 60);
+        dial.RotateWheel(initial, 60, 60);
 
         Assert.Equal(1, dial.Hit(initial));
         Assert.Equal(0, dial.Hit(AtAngle(100, -180d / count)));
@@ -101,18 +101,19 @@ public class RadialLifecycleTests
             var moved = AtAngle(160, -45);
             Assert.Equal(count, dial.Hit(top));
             Assert.Equal(-1, dial.Hit(moved));
-            Assert.True(dial.RotateWheel(top, 120));
+            Assert.True(dial.RotateWheel(top, 120, 400));
             Assert.Equal(count, dial.Hit(moved));
             Assert.Equal(-1, dial.Hit(top));
             Assert.Equal(1, dial.Hit(initial));
             Assert.Equal(-360d / count, Assert.IsType<RotateTransform>(first.RenderTransform).Angle);
-            dial.RotateWheel(moved, -120);
+            dial.RotateWheel(moved, -120, 750);
             Assert.Equal(count, dial.Hit(top));
         }
 
-        dial.RotateWheel(initial, -120);
+        dial.RotateWheel(initial, -120, 1100);
         Assert.Equal(0, dial.Hit(initial));
-        dial.RotateWheel(initial, 240);
+        dial.RotateWheel(initial, 240, 1450);
+        Assert.Equal(1, dial.Hit(initial));
         dial.SetMenu(menu);
         Assert.Equal(0, dial.Hit(initial));
 
@@ -124,7 +125,7 @@ public class RadialLifecycleTests
     });
 
     [Fact]
-    public Task AnimatedWheelRotationPacesRapidInputAndStopsQueueWhenChoosing() => OnStaAsync(async () =>
+    public Task AnimatedWheelRotationDropsTouchpadMomentumAndStopsWhenChoosing() => OnStaAsync(async () =>
     {
         var dial = new RadialMenuControl();
         var menu = new RadialMenu { SectorCount = 8 };
@@ -142,7 +143,7 @@ public class RadialLifecycleTests
             var rotation = Assert.IsType<RotateTransform>(first.RenderTransform);
             var elapsed = System.Diagnostics.Stopwatch.StartNew();
             var point = new Point(238, 108);
-            dial.RotateWheel(point, 120);
+            for (var i = 0; i < 4; i++) dial.RotateWheel(point, 30, i * 20);
             if (!SystemParameters.ClientAreaAnimation)
             {
                 Assert.Equal(-45, rotation.Angle);
@@ -150,20 +151,25 @@ public class RadialLifecycleTests
                 return;
             }
 
-            for (var i = 0; i < 8; i++) dial.RotateWheel(point, 120);
+            for (var i = 0; i < 8; i++) dial.RotateWheel(point, 120, 80 + i * 100);
             Assert.True(dial.IsRotating);
             while (dial.IsRotating && elapsed.Elapsed < TimeSpan.FromSeconds(4))
                 await Task.Delay(20);
 
             Assert.False(dial.IsRotating);
-            Assert.Equal(-90, rotation.Angle);
-            Assert.True(elapsed.Elapsed >= TimeSpan.FromMilliseconds(1100));
+            Assert.Equal(-45, rotation.Angle);
+            Assert.True(elapsed.Elapsed >= TimeSpan.FromMilliseconds(800));
 
-            dial.RotateWheel(point, 240);
+            dial.RotateWheel(point, 120, 900);
+            Assert.False(dial.IsRotating);
+            Assert.Equal(-45, rotation.Angle);
+
+            dial.RotateWheel(point, 240, 1200);
+            Assert.True(dial.IsRotating);
             dial.SelectFirst();
             Assert.False(dial.IsRotating);
             var settled = rotation.Angle;
-            await Task.Delay(750);
+            await Task.Delay(1100);
             Assert.Equal(settled, rotation.Angle);
         }
         finally { host.Close(); }
