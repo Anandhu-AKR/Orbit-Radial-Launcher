@@ -4,6 +4,7 @@ using System.Windows.Controls;
 using System.Windows.Media.Animation;
 using System.Windows.Interop;
 using System.Windows.Threading;
+using WpfModifiers = System.Windows.Input.ModifierKeys;
 using Orbit.Infrastructure.Repositories;
 using Orbit.Radial.Services;
 using Orbit.Windows.Native;
@@ -394,6 +395,15 @@ public partial class RadialMenuWindow : OverlayWindow
         if (!CanInteract || _selecting || _fading) return;
         if (e.Key == Key.Tab && SwitchDial())
         {
+            e.Handled = true;
+            return;
+        }
+        var modifiers = Keyboard.Modifiers;
+        if (e.Key is Key.Left or Key.Right &&
+            modifiers is WpfModifiers.Control or (WpfModifiers.Control | WpfModifiers.Shift))
+        {
+            RadialControl.RotateWithKeyboard(e.Key == Key.Right ? 1 : -1,
+                outer: modifiers.HasFlag(WpfModifiers.Shift));
             e.Handled = true;
             return;
         }

@@ -1,5 +1,15 @@
 # Orbit Glass preview
 
+## Keyboard turns and responsive scrolling
+
+Preview 17 adds **Ctrl+Left / Ctrl+Right** to turn the inner dial and **Ctrl+Shift+Left / Ctrl+Shift+Right** to turn the outer pinned-app ring when it is present. A keyboard turn highlights an action on that ring. **Enter** runs the highlight, plain arrow keys move the highlight, and **Esc** closes the dial.
+
+An eight-sector turn takes about 330 ms with the keyboard or a mouse wheel. One extra notch can wait while the ring is moving, so a quick second scroll still responds. Scroll bursts that include fractional touchpad deltas get about 420 ms per turn, and momentum within that burst leaves the ring at one sector. Windows wheel events that contain only whole notches use the mouse-wheel behavior.
+
+Open **Orbit-keyboard-preview-17.exe** from the existing Current folder after exiting the older Orbit from the tray.
+
+Debug and Release each passed 122 tests. The published Windows sandbox verified quick consecutive notches, fractional momentum, both keyboard shortcuts, and Enter selection with default and forced software rendering. Physical touchpad feel remains unverified.
+
 ## Touchpad fine tuning
 
 Preview 16 takes about 1.25 seconds for a turn on the default eight-sector dial. A new turn requires a pause of at least 450 ms between scroll events, so spaced-out momentum is less likely to start another turn. The dial uses a stationary shadow and updates the hover highlight after the turn settles. Its nearly transparent surface keeps wheel events on the dial as a gap passes under the pointer. Clicking during the turn still selects the sector at the pointer.

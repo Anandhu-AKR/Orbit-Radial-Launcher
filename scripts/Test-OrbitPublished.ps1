@@ -1056,6 +1056,15 @@ function Test-DialRotation($Dashboard) {
     'PASS fractional wheel deltas and momentum move the dial by just one sector'
     Move-OverDialSector $dial 7 8
     Wait-Status $dial 'Orbit.Radial.Highlight' 'Applications'
+    Send-DialWheel $dial -120
+    Send-DialWheel $dial -120
+    Move-OverDialSector $dial 1 8
+    Wait-Status $dial 'Orbit.Radial.Highlight' 'Applications'
+    Send-DialWheel $dial 120
+    Send-DialWheel $dial 120
+    Move-OverDialSector $dial 7 8
+    Wait-Status $dial 'Orbit.Radial.Highlight' 'Applications'
+    'PASS consecutive mouse notches turn the dial without waiting for touchpad idle'
     if ($ScreenshotDirectory) {
         $null = New-Item -ItemType Directory -Path $ScreenshotDirectory -Force
         Save-GlassCapture $dial $Dashboard 'radial-rotated'
@@ -1097,10 +1106,25 @@ function Test-DialRotation($Dashboard) {
 
     Move-OverDialSector $dial 3 4
     Wait-Status $dial 'Orbit.Radial.Highlight' 'All Apps'
-    Click-DialSectorAtPointer $dial
-    $apps = Wait-For 'rotated All Apps sector opened the application picker' { Find-Window 'Orbit All Applications' }
+    Send-OwnedKeys $dial @(0x11,0x10,0x27)
+    $null = Wait-For 'Ctrl+Shift+Right restores the outer pin' {
+        $bounds = $pin.Current.BoundingRectangle
+        [Math]::Abs($bounds.Left - $pinBefore.Left) -lt 2 -and [Math]::Abs($bounds.Top - $pinBefore.Top) -lt 2
+    }
+    if ($allApps.Current.BoundingRectangle -ne $settledApp) {
+        throw 'The outer ring keyboard shortcut moved the inner ring.'
+    }
+    $null = [OrbitSmokeNative]::SetCursorPos([int]$centerX, [int]($dialBounds.Top + $dialBounds.Height / 2))
+    Send-OwnedKeys $dial @(0x11,0x27)
+    $null = Wait-For 'Ctrl+Right restores the inner ring' {
+        $bounds = $allApps.Current.BoundingRectangle
+        [Math]::Abs($bounds.Left - $appBefore.Left) -lt 2 -and [Math]::Abs($bounds.Top - $appBefore.Top) -lt 2
+    }
+    Wait-Status $dial 'Orbit.Radial.Highlight' 'All Apps'
+    Send-OwnedKeys $dial @(0x0D)
+    $apps = Wait-For 'Enter opened the keyboard-highlighted application picker' { Find-Window 'Orbit All Applications' }
     Send-OwnedKeys $apps @(0x1B)
-    'PASS wheel rotation on the main dial and Applications submenu, including independent rings and pointer clicks after rotation'
+    'PASS independent rings, pointer selection, Ctrl+arrow rotation, and Enter selection'
 }
 
 function Find-ContextEditorItem([string]$Name) {

@@ -28,10 +28,15 @@ public partial class RadialMenuControl : UserControl
     private double _gap;
     private static readonly Point Center = new(200, 200);
     private readonly FontFamily _typeface;
+    private const double InnerRingBoundary = 121;
+    private const double OuterRingStart = 129;
+    private const double OuterRingEnd = 191;
     private const double OuterSectorSweep = 45;
-    private const int ScrollPauseMilliseconds = 450;
+    private const int PrecisionScrollPauseMs = 450;
     private int? _lastWheelTimestamp;
-    private bool _wheelStepTaken;
+    private bool _precisionScroll;
+    private bool _precisionStepTaken;
+    private bool _keyboardSelection;
     private readonly DialRing _innerRing = new(InnerAngleProperty);
     private readonly DialRing _outerRing = new(OuterAngleProperty);
 
@@ -59,6 +64,7 @@ public partial class RadialMenuControl : UserControl
         public WheelNotches Wheel { get; } = new();
         public int Version { get; set; }
         public bool IsRotating { get; set; }
+        public (int Direction, bool Keyboard)? PendingTurn { get; set; }
     }
 
     public event EventHandler<RadialSector>? SectorSelected;
@@ -164,6 +170,7 @@ public partial class RadialMenuControl : UserControl
         SetRotation(_innerRing, 0);
         SetRotation(_outerRing, 0);
         _hoveredIndex = -1;
+        _keyboardSelection = false;
         HubText.Text = _defaultHubText;
         RenderMenu();
     }
@@ -181,7 +188,7 @@ public partial class RadialMenuControl : UserControl
 
         double innerR = _menu.InnerRadius;
         bool hasOuterRing = _outerSectors.Count != 0;
-        var outerRadius = hasOuterRing ? 191 : _menu.OuterRadius;
+        var outerRadius = hasOuterRing ? OuterRingEnd : _menu.OuterRadius;
         // A layered WPF window passes input through pixels with zero alpha.
         // Keep wheel events on the dial while a gap rotates beneath the pointer.
         DialSurface.Width = DialSurface.Height = 2 * outerRadius;
@@ -195,13 +202,13 @@ public partial class RadialMenuControl : UserControl
         {
             var sector = _menu.Sectors.FirstOrDefault(s => s.Index == i) ?? new RadialSector { Index = i };
             var sweep = 360.0 / _menu.SectorCount;
-            RenderSector(sector, innerR, hasOuterRing ? 121 : _menu.OuterRadius, i * sweep, (i + 1) * sweep);
+            RenderSector(sector, innerR, hasOuterRing ? InnerRingBoundary : _menu.OuterRadius, i * sweep, (i + 1) * sweep);
         }
 
         foreach (var sector in _outerSectors)
         {
             double start = sector.Index * OuterSectorSweep - OuterSectorSweep / 2;
-            RenderSector(sector, 129, 191, start, start + OuterSectorSweep, outer: true);
+            RenderSector(sector, OuterRingStart, OuterRingEnd, start, start + OuterSectorSweep, outer: true);
         }
 
         if (!SystemParameters.HighContrast)
@@ -312,7 +319,9 @@ public partial class RadialMenuControl : UserControl
 
     private void OnMouseMove(object sender, MouseEventArgs e)
     {
-        if (!IsRotating) UpdatePointerHighlight(e.GetPosition(this));
+        if (IsRotating) return;
+        _keyboardSelection = false;
+        UpdatePointerHighlight(e.GetPosition(this));
     }
 
     private void OnMouseWheel(object sender, MouseWheelEventArgs e)
@@ -325,25 +334,18 @@ public partial class RadialMenuControl : UserControl
     internal bool RotateWheel(Point point, int delta, int timestamp, bool adjustVolume = false)
     {
         if (_menu is not { SectorCount: > 0 } menu) return false;
-        // WPF delivers both mouse and touchpad scrolling as wheel deltas. A touchpad's
-        // momentum can keep sending those deltas after the user's fingers leave the pad.
-        if (_lastWheelTimestamp is not int previous || unchecked((uint)(timestamp - previous)) >= ScrollPauseMilliseconds)
+        if (_lastWheelTimestamp is not int previous || unchecked((uint)(timestamp - previous)) >= PrecisionScrollPauseMs)
         {
-            _wheelStepTaken = false;
+            _precisionScroll = _precisionStepTaken = false;
             _innerRing.Wheel.Reset();
             _outerRing.Wheel.Reset();
         }
         _lastWheelTimestamp = timestamp;
-
-        if (!adjustVolume && (_wheelStepTaken || IsRotating))
-        {
-            _wheelStepTaken = true;
-            return true;
-        }
-
-        var index = Hit(point);
-        if (index < 0) return false;
-        if (adjustVolume && AdjustSector?.Invoke((RadialSector)_sectorPaths[index].Tag, delta) == true)
+        // WPF exposes no wheel device identity. Fractional deltas identify a precision
+        // burst, even if its momentum later arrives as full notches.
+        _precisionScroll |= delta % WheelNotches.DeltaPerNotch != 0;
+        var adjustmentIndex = adjustVolume ? Hit(point) : -1;
+        if (adjustmentIndex >= 0 && AdjustSector?.Invoke((RadialSector)_sectorPaths[adjustmentIndex].Tag, delta) == true)
         {
             _innerRing.Wheel.Reset();
             _outerRing.Wheel.Reset();
@@ -351,39 +353,70 @@ public partial class RadialMenuControl : UserControl
             return true;
         }
 
-        bool isOuter = index >= menu.SectorCount;
-        var ring = isOuter ? _outerRing : _innerRing;
-        var otherRing = isOuter ? _innerRing : _outerRing;
-        otherRing.Wheel.Reset();
-
-        if (_wheelStepTaken || IsRotating) return true;
+        var radius = (point - Center).Length;
+        var hasOuterRing = _outerSectors.Count > 0;
+        DialRing? ring = radius >= OuterRingStart && radius <= OuterRingEnd && hasOuterRing
+            ? _outerRing
+            : radius >= menu.InnerRadius && radius <= (hasOuterRing ? InnerRingBoundary : menu.OuterRadius)
+                ? _innerRing : null;
+        if (ring == null) return false;
+        OtherRing(ring).Wheel.Reset();
+        if (_precisionScroll && ring.PendingTurn is { Keyboard: false }) ring.PendingTurn = null;
+        if (_precisionScroll && _precisionStepTaken) return true;
         var steps = ring.Wheel.Add(delta);
         if (steps == 0) return true;
 
-        _wheelStepTaken = true;
-        var sweep = isOuter ? OuterSectorSweep : 360d / menu.SectorCount;
-        var direction = Math.Sign(steps);
-        if (!AnimateRotation || !SystemParameters.ClientAreaAnimation)
-        {
-            SetRotation(ring, ring.Rotation.Angle - direction * sweep);
-            RefreshPointerHighlight();
-            return true;
-        }
-
-        AnimateRotationStep(ring, direction, sweep);
+        _precisionStepTaken = true;
+        RequestTurn(ring, -Math.Sign(steps), keyboard: false, precision: _precisionScroll);
         return true;
     }
 
-    private void AnimateRotationStep(DialRing ring, int direction, double sweep)
+    public void RotateWithKeyboard(int direction, bool outer)
     {
-        UpdateHover(-1);
-        _hoveredIndex = -1;
+        if (_menu is not { SectorCount: > 0 } || _sectorPaths.Count == 0 ||
+            outer && _outerSectors.Count == 0) return;
+        RequestTurn(outer ? _outerRing : _innerRing, direction, keyboard: true);
+    }
+
+    private DialRing OtherRing(DialRing ring) => ring == _outerRing ? _innerRing : _outerRing;
+
+    private void RequestTurn(DialRing ring, int direction, bool keyboard, bool precision = false)
+    {
+        if (ring.IsRotating)
+        {
+            if (!precision) ring.PendingTurn = (direction, keyboard);
+            return;
+        }
+
+        StopRotation(OtherRing(ring));
+        _keyboardSelection = keyboard;
+        if (keyboard)
+        {
+            var innerCount = _menu!.SectorCount;
+            var start = ring == _outerRing ? innerCount : 0;
+            var count = ring == _outerRing ? _sectorPaths.Count - innerCount : innerCount;
+            MoveHighlight(direction, start, count);
+        }
+        else
+        {
+            UpdateHover(-1);
+            _hoveredIndex = -1;
+        }
+
+        var sweep = ring == _outerRing ? OuterSectorSweep : 360d / _menu!.SectorCount;
+        var finish = ring.Rotation.Angle + direction * sweep;
+        if (!AnimateRotation || !SystemParameters.ClientAreaAnimation)
+        {
+            SetRotation(ring, finish);
+            if (!keyboard) RefreshPointerHighlight();
+            return;
+        }
+
         ring.IsRotating = true;
         var version = ++ring.Version;
-        var current = ring.Rotation.Angle;
-        var finish = current - direction * sweep;
-        var milliseconds = Math.Clamp(1000 + _glass.AnimationMs + sweep * 2.4, 1150, 1500);
-        var animation = new DoubleAnimation(current, finish, TimeSpan.FromMilliseconds(milliseconds))
+        var milliseconds = Math.Clamp(190 + sweep * 2.2 + _glass.AnimationMs * 0.28, 270, 450);
+        if (precision) milliseconds += 90;
+        var animation = new DoubleAnimation(ring.Rotation.Angle, finish, TimeSpan.FromMilliseconds(milliseconds))
         {
             AccelerationRatio = 0.25,
             DecelerationRatio = 0.35
@@ -391,8 +424,10 @@ public partial class RadialMenuControl : UserControl
         animation.Completed += (_, _) =>
         {
             if (version != ring.Version) return;
+            var pending = ring.PendingTurn;
             SetRotation(ring, finish);
-            RefreshPointerHighlight();
+            if (pending is { } next) RequestTurn(ring, next.Direction, next.Keyboard);
+            else if (!keyboard) RefreshPointerHighlight();
         };
         BeginAnimation(ring.AngleProperty, animation, HandoffBehavior.SnapshotAndReplace);
     }
@@ -402,6 +437,7 @@ public partial class RadialMenuControl : UserControl
         if (IsRotating && e.ChangedButton is MouseButton.Left or MouseButton.Right && Hit(e.GetPosition(this)) >= 0)
         {
             StopRotation();
+            _keyboardSelection = false;
             UpdatePointerHighlight(e.GetPosition(this));
         }
     }
@@ -421,6 +457,7 @@ public partial class RadialMenuControl : UserControl
     {
         ring.Version++;
         ring.IsRotating = false;
+        ring.PendingTurn = null;
         SetValue(ring.AngleProperty, angle % 360);
         BeginAnimation(ring.AngleProperty, null);
     }
@@ -476,6 +513,7 @@ public partial class RadialMenuControl : UserControl
     {
         _innerRing.Wheel.Reset();
         _outerRing.Wheel.Reset();
+        if (_keyboardSelection) return;
         UpdateHover(-1);
         _hoveredIndex = -1;
     }
@@ -515,22 +553,31 @@ public partial class RadialMenuControl : UserControl
     {
         if (_sectorPaths.Count == 0) return;
         StopRotation();
-        int index = _hoveredIndex < 0 && direction < 0 ? 0 : _hoveredIndex;
-        for (int attempt = 0; attempt < _sectorPaths.Count; attempt++)
+        _keyboardSelection = true;
+        MoveHighlight(direction, 0, _sectorPaths.Count);
+    }
+
+    private void MoveHighlight(int direction, int start, int count)
+    {
+        int index = _hoveredIndex - start;
+        if (index < 0 || index >= count) index = direction < 0 ? 0 : -1;
+        for (int attempt = 0; attempt < count; attempt++)
         {
-            index = (index + direction + _sectorPaths.Count) % _sectorPaths.Count;
-            if (_sectorPaths[index].Tag is not RadialSector { IsEnabled: true }) continue;
-            UpdateHover(index);
-            _hoveredIndex = index;
+            index = (index + direction + count) % count;
+            if (_sectorPaths[start + index].Tag is not RadialSector { IsEnabled: true }) continue;
+            UpdateHover(start + index);
+            _hoveredIndex = start + index;
             return;
         }
+        UpdateHover(-1);
+        _hoveredIndex = -1;
     }
 
     public void SelectHighlighted()
     {
         var wasRotating = IsRotating;
         StopRotation();
-        if (wasRotating) RefreshPointerHighlight();
+        if (wasRotating && !_keyboardSelection) RefreshPointerHighlight();
         if (_hoveredIndex >= 0 && _hoveredIndex < _sectorPaths.Count &&
             _sectorPaths[_hoveredIndex].Tag is RadialSector { IsEnabled: true } sector)
             SectorSelected?.Invoke(this, sector);

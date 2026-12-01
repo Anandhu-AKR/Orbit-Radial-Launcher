@@ -115,7 +115,7 @@ public class RadialLifecycleTests
         dial.RotateWheel(initial, 240, 2050);
         Assert.Equal(1, dial.Hit(initial));
         dial.RotateWheel(initial, 120, 2400);
-        Assert.Equal(1, dial.Hit(initial));
+        Assert.Equal(2, dial.Hit(initial));
         dial.SetMenu(menu);
         Assert.Equal(0, dial.Hit(initial));
 
@@ -164,7 +164,7 @@ public class RadialLifecycleTests
 
             Assert.False(dial.IsRotating);
             Assert.Equal(-45, rotation.Angle);
-            Assert.True(elapsed.Elapsed >= TimeSpan.FromMilliseconds(1120));
+            Assert.InRange(elapsed.Elapsed.TotalMilliseconds, 350, 1000);
 
             dial.RotateWheel(point, 120, 1100);
             Assert.False(dial.IsRotating);
@@ -175,10 +175,60 @@ public class RadialLifecycleTests
             dial.SelectFirst();
             Assert.False(dial.IsRotating);
             var settled = rotation.Angle;
-            await Task.Delay(1500);
+            await Task.Delay(500);
             Assert.Equal(settled, rotation.Angle);
         }
         finally { host.Close(); }
+    });
+
+    [Fact]
+    public Task MouseNotchesAndKeyboardTurnsStayResponsiveAndIndependent() => OnStaAsync(async () =>
+    {
+        var dial = new RadialMenuControl();
+        var firstSector = new RadialSector { Label = "Applications", ActionId = "apps" };
+        var pin = new RadialSector { Label = "Pinned app", ActionId = "pin" };
+        dial.SetMenu(new RadialMenu { SectorCount = 8, Sectors = [firstSector] }, outerSectors: [pin]);
+        var host = new Window { Content = dial, ShowActivated = false, Opacity = 0, ShowInTaskbar = false,
+            Left = -20000, Top = -20000 };
+        host.Show();
+
+        try
+        {
+            var canvas = Assert.IsType<Canvas>(dial.FindName("SectorsCanvas"));
+            var paths = canvas.Children.OfType<System.Windows.Shapes.Path>().ToArray();
+            var inner = Assert.IsType<RotateTransform>(paths[0].RenderTransform);
+            var outer = Assert.IsType<RotateTransform>(paths[8].RenderTransform);
+            var point = new Point(238, 108);
+            Assert.True(dial.RotateWheel(point, 120, 100));
+            Assert.True(dial.RotateWheel(point, 120, 150));
+            await WaitForTurn();
+            Assert.Equal(-90, inner.Angle);
+            Assert.Equal(0, outer.Angle);
+
+            dial.RotateWithKeyboard(1, outer: true);
+            Assert.Equal(SystemParameters.ClientAreaAnimation, dial.IsRotating);
+            await WaitForTurn();
+            Assert.Equal(-90, inner.Angle);
+            Assert.Equal(45, outer.Angle);
+            RadialSector? selected = null;
+            dial.SectorSelected += (_, sector) => selected = sector;
+            dial.SelectHighlighted();
+            Assert.Same(pin, selected);
+
+            dial.RotateWithKeyboard(-1, outer: false);
+            await WaitForTurn();
+            Assert.Equal(-135, inner.Angle);
+            Assert.Equal(45, outer.Angle);
+        }
+        finally { host.Close(); }
+
+        async Task WaitForTurn()
+        {
+            var elapsed = System.Diagnostics.Stopwatch.StartNew();
+            while (dial.IsRotating && elapsed.Elapsed < TimeSpan.FromSeconds(3))
+                await Task.Delay(15);
+            Assert.False(dial.IsRotating);
+        }
     });
 
     [Fact]
