@@ -1,7 +1,7 @@
 [CmdletBinding()]
 param([string]$BuildRoot = 'B:\CUSTOM TOOLS\Orbit builds', [switch]$VerifyNotepadLaunch, [switch]$VerifyCustomShortcut,
     [switch]$VerifyAssignments, [switch]$SoftwareRendering, [switch]$VerifyWebsite, [string]$PreviousExecutable,
-    [switch]$VerifyGlass, [switch]$VerifyDial, [switch]$VerifyPinnedDial, [switch]$VerifyLocationPins, [switch]$VerifySectorLocation, [switch]$VerifyContextSettings, [switch]$VerifyRotation, [string]$Executable, [string]$ScreenshotDirectory)
+    [switch]$VerifyGlass, [switch]$VerifyDial, [switch]$VerifyPinnedDial, [switch]$VerifyLocationPins, [switch]$VerifySectorLocation, [switch]$VerifyContextSettings, [switch]$VerifyContextEditing, [switch]$VerifyRotation, [string]$Executable, [string]$ScreenshotDirectory)
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName UIAutomationClient,UIAutomationTypes
 Add-Type @"
@@ -29,7 +29,7 @@ public static class OrbitSmokeNative {
     }
 }
 "@
-if ($VerifyGlass -or $VerifyDial -or $VerifyPinnedDial -or $VerifySectorLocation -or $VerifyContextSettings -or $VerifyRotation) { $null = [OrbitSmokeNative]::SetThreadDpiAwarenessContext([IntPtr](-4)) }
+if ($VerifyGlass -or $VerifyDial -or $VerifyPinnedDial -or $VerifySectorLocation -or $VerifyContextSettings -or $VerifyContextEditing -or $VerifyRotation) { $null = [OrbitSmokeNative]::SetThreadDpiAwarenessContext([IntPtr](-4)) }
 
 function Find-Window([string]$Title) {
     $condition = [Windows.Automation.PropertyCondition]::new(
@@ -1091,22 +1091,69 @@ function Test-DialRotation($Dashboard) {
     'PASS wheel rotation on the main dial and Applications submenu, including independent rings and pointer clicks after rotation'
 }
 
+function Find-ContextEditorItem([string]$Name) {
+    $process = [Windows.Automation.PropertyCondition]::new(
+        [Windows.Automation.AutomationElement]::ProcessIdProperty, [int]$app.Id)
+    $kind = [Windows.Automation.PropertyCondition]::new(
+        [Windows.Automation.AutomationElement]::ControlTypeProperty, [Windows.Automation.ControlType]::MenuItem)
+    $label = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::NameProperty, $Name)
+    $match = [Windows.Automation.AndCondition]::new($process, $kind, $label)
+    [Windows.Automation.AutomationElement]::RootElement.FindFirst([Windows.Automation.TreeScope]::Descendants, $match)
+}
+
+function Test-FolderContextEditing($Explorer, $Item, $Target) {
+    $null = Wait-For 'regular dial closed' { -not (Find-Window 'Orbit Radial Menu') }
+    $Explorer.Document.SelectItem($Item, 0)
+    $null = Wait-For 'no file selected in the test folder' { $Explorer.Document.SelectedItems().Count -eq 0 }
+    Invoke-ControlledHotkey $Target $Target.Current.ProcessId 0x77
+    $dial = Wait-For 'folder contextual dial' { Find-Window 'Orbit Radial Menu' }
+    $null = Wait-For 'folder action on the dial' { Find-Named $dial 'Copy Folder Name' }
+    Send-OwnedKeys $dial @(0x24)
+    Move-OverDialSector $dial 3 4
+    Add-Type -AssemblyName System.Windows.Forms
+    $point = [Windows.Forms.Cursor]::Position
+    if ([OrbitSmokeNative]::WindowAt($point.X, $point.Y) -ne [IntPtr]$dial.Current.NativeWindowHandle) {
+        throw 'Refusing to right-click outside the sandbox dial.'
+    }
+    [OrbitSmokeNative]::mouse_event(0x8, 0, 0, 0, [UIntPtr]::Zero)
+    [OrbitSmokeNative]::mouse_event(0x10, 0, 0, 0, [UIntPtr]::Zero)
+    $choice = Wait-For 'folder-specific action in the inline editor' { Find-ContextEditorItem 'Copy Folder Path' }
+    if ((Find-ContextEditorItem 'Copy Filenames') -or (Find-ContextEditorItem 'Copy Plain Text')) {
+        throw 'The folder menu offered an unrelated action.'
+    }
+    $choice.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
+    $null = Wait-For 'editor hidden after selecting a folder action' { -not (Find-ContextEditorItem 'Copy Folder Path') }
+    Move-OverDialSector $dial 3 4
+    Wait-Status $dial 'Orbit.Radial.Highlight' 'Copy Folder Path'
+    Send-OwnedKeys $dial @(0x1B)
+    $null = Wait-For 'edited folder dial closed' { -not (Find-Window 'Orbit Radial Menu') }
+
+    Invoke-ControlledHotkey $Target $Target.Current.ProcessId 0x77
+    $dial = Wait-For 'saved folder layout reopened' { Find-Window 'Orbit Radial Menu' }
+    Move-OverDialSector $dial 3 4
+    Wait-Status $dial 'Orbit.Radial.Highlight' 'Copy Folder Path'
+    Send-OwnedKeys $dial @(0x1B)
+    'PASS edited a folder sector in the dial, offered only folder actions, and retained the chosen position after reopening'
+}
+
 function Test-ContextSettings($Dashboard, [string]$SandboxId) {
     Navigate $Dashboard 'Settings' 'Orbit.Exit'
     $record = Wait-For 'App Switcher recorder' { Find-Control $Dashboard 'Orbit.Settings.RecordSwitcher' }
     Send-OwnedKeys $Dashboard @(0x20) $record
+    $null = Wait-For 'App Switcher recording armed' { $record.Current.Name -eq 'Press keys (Esc cancels)' }
     Send-OwnedKeys $Dashboard @(0x11,0x12,0x10,0x76)
     $switcherField = Find-Control $Dashboard 'SwitcherKey'
-    if ($switcherField.GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).Current.Value -ne 'Ctrl+Alt+Shift+F7') {
-        throw 'App Switcher recording did not update the settings field.'
+    $null = Wait-For 'App Switcher shortcut recorded' {
+        $switcherField.GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).Current.Value -eq 'Ctrl+Alt+Shift+F7'
     }
 
     $record = Wait-For 'contextual dial recorder' { Find-Control $Dashboard 'Orbit.Settings.RecordContext' }
     Send-OwnedKeys $Dashboard @(0x20) $record
+    $null = Wait-For 'context recording armed' { $record.Current.Name -eq 'Press keys (Esc cancels)' }
     Send-OwnedKeys $Dashboard @(0x11,0x12,0x10,0x77)
     $field = Find-Control $Dashboard 'ContextKey'
-    if ($field.GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).Current.Value -ne 'Ctrl+Alt+Shift+F8') {
-        throw 'Context recording did not update the settings field.'
+    $null = Wait-For 'context shortcut recorded' {
+        $field.GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).Current.Value -eq 'Ctrl+Alt+Shift+F8'
     }
 
     $expander = Wait-For 'context action editor' { Find-Named $Dashboard 'Edit contextual actions' }
@@ -1211,6 +1258,7 @@ function Test-ContextSettings($Dashboard, [string]$SandboxId) {
     $null = Wait-For 'main dial in separated shortcut mode' { Find-Named $dial 'Applications' }
     Send-OwnedKeys $dial @(0x1B)
     'PASS separate context shortcut and live contextual action visibility against a selected Explorer file'
+    if ($VerifyContextEditing) { Test-FolderContextEditing $explorer $item $target }
 }
 
 $fixture = [guid]::NewGuid()
@@ -1229,7 +1277,7 @@ if ($Executable) {
 }
 try {
     $dashboard = Wait-For 'sandbox dashboard' { Find-Window 'Orbit Sandbox' }
-    if ($VerifyContextSettings) {
+    if ($VerifyContextSettings -or $VerifyContextEditing) {
         Test-ContextSettings $dashboard $fixture.ToString('N')
         Exit-Sandbox $dashboard
         return

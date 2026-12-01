@@ -40,11 +40,13 @@ public class ContextActionRegistry
         }
 
         var hidden = (preferences?.HiddenContextActions ?? []).ToHashSet(StringComparer.Ordinal);
-        return OrderActions(_descriptors.Where(action =>
-            action.IsEnabled && action.SupportedContext == snapshot.PrimaryContextType &&
-            !hidden.Contains(action.Id) && (action.CanExecute?.Invoke(snapshot) ?? true)),
+        return OrderActions(GetCompatibleActions(snapshot).Where(action => !hidden.Contains(action.Id)),
             preferences?.ContextActionOrder ?? []);
     }
+
+    public IReadOnlyList<ContextActionDescriptor> GetCompatibleActions(ContextSnapshot snapshot) =>
+        GetConfigurableActions().Where(action => action.SupportedContext == snapshot.PrimaryContextType &&
+            (action.CanExecute?.Invoke(snapshot) ?? true)).ToArray();
 
     public static IReadOnlyList<ContextActionDescriptor> OrderActions(
         IEnumerable<ContextActionDescriptor> actions, IReadOnlyList<string> order)
@@ -527,6 +529,27 @@ public class ContextActionRegistry
                 string dir = snap.SelectedFolderPath ?? "";
                 await clip.SetTextAsync(dir);
                 notif.ShowSuccess("Copied folder path to clipboard");
+                return ActionResult.Ok();
+            }
+        });
+
+        _descriptors.Add(new ContextActionDescriptor
+        {
+            Id = "ctx.folder.copy_name",
+            Name = "Copy Folder Name",
+            Description = "Copy just the name of the selected or current folder",
+            IconGlyph = "\uE8AC",
+            Color = "#3B82F6",
+            SupportedContext = ContextType.Folder,
+            Order = 2,
+            CanExecute = snap => !string.IsNullOrWhiteSpace(snap.SelectedFolderPath),
+            CustomExecution = async (snap, sp) =>
+            {
+                var path = Path.TrimEndingDirectorySeparator(snap.SelectedFolderPath!);
+                var name = Path.GetFileName(path);
+                var clip = sp.GetRequiredService<IClipboardService>();
+                await clip.SetTextAsync(string.IsNullOrEmpty(name) ? path : name);
+                sp.GetRequiredService<INotificationService>().ShowSuccess("Copied folder name to clipboard");
                 return ActionResult.Ok();
             }
         });

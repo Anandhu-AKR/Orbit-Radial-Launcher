@@ -58,6 +58,7 @@ public sealed class GlassPreferences
     public string ContextRadialKey { get; set; } = "";
     public string[] HiddenContextActions { get; set; } = [];
     public string[] ContextActionOrder { get; set; } = [];
+    public Dictionary<ContextType, string?[]> ContextSectorLayouts { get; set; } = [];
     public bool ToggleRadial { get; set; }
     public string MouseActivation { get; set; } = "Off";
     public bool ReleaseToExecute { get; set; }

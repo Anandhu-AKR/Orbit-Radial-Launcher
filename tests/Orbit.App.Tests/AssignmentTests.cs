@@ -96,6 +96,42 @@ public sealed class AssignmentTests
         Assert.DoesNotContain(actions, action => action.Id is "ctx.file.copy_paths" or "fixture.not_available");
     });
 
+    [Fact]
+    public Task FolderDialSavesSpecificSlotsAndRejectsActionsFromAnotherContext() => InDatabase(async database =>
+    {
+        var repository = new SettingsRepository(database);
+        var registry = new Orbit.Actions.Context.ContextActionRegistry(
+            NullLogger<Orbit.Actions.Context.ContextActionRegistry>.Instance);
+        var snapshot = new ContextSnapshot { PrimaryContextType = ContextType.Folder, SelectedFolderPath = @"B:\fixture" };
+        var settings = await repository.GetAsync();
+        settings.Glass.HiddenContextActions = ["ctx.file.copy_paths"];
+        var initial = Assert.IsType<Orbit.App.Views.ContextDialLayout>(
+            Orbit.App.Views.ContextDialLayout.Create(snapshot, registry, settings.Glass));
+        Assert.Equal(new string?[] { "ctx.folder.open_terminal", "ctx.folder.copy_path", "ctx.folder.copy_name", null },
+            initial.Actions.Select(action => action?.Id));
+        Assert.False(Orbit.App.Views.ContextDialLayout.Assign(snapshot, registry, settings.Glass,
+            initial.Actions, 3, "ctx.file.copy_names"));
+        Assert.True(Orbit.App.Views.ContextDialLayout.Assign(snapshot, registry, settings.Glass,
+            initial.Actions, 3, "ctx.folder.copy_path"));
+
+        await repository.SaveAsync(settings);
+        var reloaded = (await repository.GetAsync()).Glass;
+        Assert.Contains("ctx.file.copy_paths", reloaded.HiddenContextActions);
+        var edited = Assert.IsType<Orbit.App.Views.ContextDialLayout>(
+            Orbit.App.Views.ContextDialLayout.Create(snapshot, registry, reloaded));
+        Assert.Null(edited.Actions[1]);
+        Assert.Equal("ctx.folder.copy_path", edited.Actions[3]?.Id);
+        Assert.True(Orbit.App.Views.ContextDialLayout.Assign(snapshot, registry, reloaded,
+            edited.Actions, 0, null));
+        Assert.Contains("ctx.folder.open_terminal", reloaded.HiddenContextActions);
+        var removed = Assert.IsType<Orbit.App.Views.ContextDialLayout>(
+            Orbit.App.Views.ContextDialLayout.Create(snapshot, registry, reloaded));
+        Assert.Null(removed.Actions[0]);
+        Assert.True(Orbit.App.Views.ContextDialLayout.Assign(snapshot, registry, reloaded,
+            removed.Actions, 1, "ctx.folder.open_terminal"));
+        Assert.DoesNotContain("ctx.folder.open_terminal", reloaded.HiddenContextActions);
+    });
+
     [Theory]
     [InlineData("NOTEPAD", "Windows app", "notepad", 0)]
     [InlineData("Notepad++", "Start Menu", "notepad", 1)]

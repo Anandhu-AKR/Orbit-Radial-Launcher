@@ -1,5 +1,13 @@
 # Orbit Glass preview
 
+## Edit contextual sectors in the dial
+
+Preview 14 lets you right-click a contextual sector or click **Add action** on an empty sector. The picker shows actions compatible with the active context. Folder actions include **Terminal Here**, **Copy Folder Path**, and **Copy Folder Name**.
+
+Choosing an action already assigned to another sector moves it to the chosen spot and swaps assignments if both sectors are occupied. **Remove action** leaves an empty sector. Changes save immediately for the current context type. Folder, selected-file, link, and selected-text layouts each have their own settings.
+
+Debug and Release each passed 121 tests. The published Windows sandbox right-clicked an empty Folder sector, confirmed the picker offered folder actions, moved Copy Folder Path to that sector, and verified its position after reopening the dial.
+
 ## Independent ring scrolling
 
 Preview 13 rotates the ring beneath the pointer. In Applications, scrolling the outer pin ring keeps the inner actions in place. Scrolling the inner ring keeps the pins in place. The center and the gap between rings leave both rings in place.

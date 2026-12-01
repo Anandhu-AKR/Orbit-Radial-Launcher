@@ -212,7 +212,7 @@ public sealed class OverlayLauncher
         var settings = await _settingsRepo.GetAsync();
 
         ContextSnapshot? contextSnapshot = null;
-        IReadOnlyList<ContextActionDescriptor> contextActions = Array.Empty<ContextActionDescriptor>();
+        ContextDialLayout? contextLayout = null;
 
         try
         {
@@ -227,7 +227,7 @@ public sealed class OverlayLauncher
                     var actionRegistry = _serviceProvider.GetService<Orbit.Actions.Context.ContextActionRegistry>();
                     if (actionRegistry != null)
                     {
-                        contextActions = actionRegistry.GetActionsForContext(contextSnapshot, settings.Glass);
+                        contextLayout = ContextDialLayout.Create(contextSnapshot, actionRegistry, settings.Glass);
                     }
                 }
             }
@@ -241,7 +241,7 @@ public sealed class OverlayLauncher
         var regularMenu = await ResolveRegularMenuAsync(target, settings.ActiveProfileId, session);
         session.Token.ThrowIfCancellationRequested();
         RadialMenu menu;
-        bool contextual = contextSnapshot != null && contextActions.Count > 0 &&
+        bool contextual = contextSnapshot != null && contextLayout != null &&
             !contextSnapshot.IsExpired && !contextSnapshot.SensitiveContentFlag && _windows.IsForeground(target);
 
         if (contextOnly && !contextual)
@@ -252,59 +252,7 @@ public sealed class OverlayLauncher
             return null;
         }
 
-        // 2. If contextual actions exist, load dynamic contextual radial menu
-        if (contextual)
-        {
-            int sectorCount = contextActions.Count switch
-            {
-                <= 4 => 4,
-                <= 6 => 6,
-                <= 8 => 8,
-                <= 10 => 10,
-                _ => 12
-            };
-
-            var dynamicMenu = new RadialMenu
-            {
-                Name = $"{contextSnapshot!.PrimaryContextType} Actions",
-                SectorCount = sectorCount,
-                InnerRadius = 50,
-                OuterRadius = 180,
-                Sectors = new List<RadialSector>()
-            };
-
-            for (int i = 0; i < contextActions.Count && i < sectorCount; i++)
-            {
-                var act = contextActions[i];
-                dynamicMenu.Sectors.Add(new RadialSector
-                {
-                    Id = Guid.NewGuid().ToString(),
-                    MenuId = dynamicMenu.Id,
-                    Index = i,
-                    Label = act.Name,
-                    IconGlyph = act.IconGlyph,
-                    Color = act.Color,
-                    IsEnabled = act.IsEnabled
-                });
-            }
-
-            while (dynamicMenu.Sectors.Count < sectorCount)
-            {
-                int idx = dynamicMenu.Sectors.Count;
-                dynamicMenu.Sectors.Add(new RadialSector
-                {
-                    Id = Guid.NewGuid().ToString(),
-                    MenuId = dynamicMenu.Id,
-                    Index = idx,
-                    Label = $"-",
-                    IconGlyph = "\uE7FC",
-                    Color = "#475569",
-                    IsEnabled = false
-                });
-            }
-
-            menu = dynamicMenu;
-        }
+        if (contextual) menu = contextLayout!.Menu;
         else if (regularMenu != null) menu = regularMenu;
         else return null;
 
@@ -315,7 +263,7 @@ public sealed class OverlayLauncher
             radialWindow.SetActionDetails(await _serviceProvider.GetRequiredService<IRepository<OrbitAction>>().GetAllAsync());
         session.Token.ThrowIfCancellationRequested();
         if (contextual)
-            radialWindow.LoadContextMenu(menu, contextSnapshot!, contextActions, regularMenu);
+            radialWindow.LoadContextMenu(menu, contextSnapshot!, contextLayout!.Actions, regularMenu);
         else
             radialWindow.LoadMenu(menu);
 

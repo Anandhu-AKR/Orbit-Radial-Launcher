@@ -20,6 +20,7 @@ public partial class SettingsViewModel : ObservableObject
     private readonly IClipboardService _clipboard;
     private readonly ContextActionRegistry _contextActions;
     private readonly IStartupService? _startupService;
+    private Dictionary<ContextType, (string Id, bool Shown)[]> _loadedContextOptions = [];
     public ObservableCollection<ContextActionOption> ContextActions { get; } = [];
     [ObservableProperty] private ContextActionOption? _selectedContextAction;
 
@@ -27,6 +28,7 @@ public partial class SettingsViewModel : ObservableObject
     {
         public string Id => descriptor.Id;
         public string Name => descriptor.Name;
+        public ContextType Context => descriptor.SupportedContext;
         public string Category => descriptor.SupportedContext switch
         {
             ContextType.TextSelection => "Selected text",
@@ -79,6 +81,7 @@ public partial class SettingsViewModel : ObservableObject
                 ContextActions.Add(new ContextActionOption(action, !hidden.Contains(action.Id)));
         }
         SelectedContextAction = ContextActions.FirstOrDefault();
+        RememberContextOptions();
     }
 
     [RelayCommand]
@@ -97,6 +100,28 @@ public partial class SettingsViewModel : ObservableObject
         {
             ContextActions.Move(index, destination);
             SelectedContextAction = action;
+        }
+    }
+
+    private void RememberContextOptions() =>
+        _loadedContextOptions = ContextActions.GroupBy(action => action.Context)
+            .ToDictionary(group => group.Key, group => group.Select(action => (action.Id, action.IsShown)).ToArray());
+
+    private void MergeContextOptions(GlassPreferences persisted)
+    {
+        var glass = Settings.Glass;
+        glass.HiddenContextActions = persisted.HiddenContextActions;
+        glass.ContextActionOrder = persisted.ContextActionOrder;
+        glass.ContextSectorLayouts = persisted.ContextSectorLayouts;
+        foreach (var group in ContextActions.GroupBy(action => action.Context))
+        {
+            var requested = group.Select(action => (action.Id, action.IsShown)).ToArray();
+            if (_loadedContextOptions.TryGetValue(group.Key, out var previous) && requested.SequenceEqual(previous))
+                continue;
+
+            var ids = requested.Select(action => action.Id).ToArray();
+            var shown = requested.Where(action => action.IsShown).Select(action => action.Id).ToHashSet(StringComparer.Ordinal);
+            ContextDialLayout.SaveCategory(glass, group.Key, ids, ids, shown);
         }
     }
 
@@ -124,9 +149,9 @@ public partial class SettingsViewModel : ObservableObject
             var current = await _settingsRepo.GetAsync();
             Settings.ActiveProfileId = current.ActiveProfileId;
             Settings.GlobalShortcutsEnabled = current.GlobalShortcutsEnabled;
-            Settings.Glass.HiddenContextActions = ContextActions.Where(action => !action.IsShown).Select(action => action.Id).ToArray();
-            Settings.Glass.ContextActionOrder = ContextActions.Select(action => action.Id).ToArray();
+            MergeContextOptions(current.Glass);
             await _settingsRepo.SaveAsync(Settings);
+            RememberContextOptions();
             _startupService?.SetStartupEnabled(Settings.StartWithWindows);
             var failed = await _hotkeys.ApplyAsync(Settings);
             SaveStatus = failed.Count == 0 ? "Settings saved." :

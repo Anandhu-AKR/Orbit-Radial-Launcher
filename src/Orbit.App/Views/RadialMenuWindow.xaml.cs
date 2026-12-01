@@ -12,6 +12,7 @@ using System.Data.Common;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.DependencyInjection;
 using Orbit.Actions.ActionRegistry;
+using Orbit.Actions.Context;
 using Orbit.Core.Interfaces;
 using Orbit.Core.Models;
 using Orbit.Windows.Windows;
@@ -31,7 +32,7 @@ public partial class RadialMenuWindow : OverlayWindow
     private readonly Stack<RadialMenu> _menuHistory = new();
     private ContextSnapshot? _contextSnapshot;
     private RadialMenu? _regularRoot;
-    private (RadialMenu Menu, ContextSnapshot Snapshot, IReadOnlyList<ContextActionDescriptor> Actions)? _contextDial;
+    private (RadialMenu Menu, ContextSnapshot Snapshot, IReadOnlyList<ContextActionDescriptor?> Actions)? _contextDial;
     private readonly Dictionary<string, ContextActionDescriptor> _contextActions = new();
     private IReadOnlyDictionary<string, OrbitAction> _actions = new Dictionary<string, OrbitAction>();
     private GlassPreferences _glass = new();
@@ -139,21 +140,19 @@ public partial class RadialMenuWindow : OverlayWindow
 
     private void OnSectorEditRequested(object? sender, RadialSector sector)
     {
-        if (!CanInteract || _selecting || _glass.LockMenus || _contextSnapshot != null) return;
+        if (!CanInteract || _selecting || _glass.LockMenus) return;
+        if (_contextSnapshot != null)
+        {
+            OpenContextSectorEditor(sector);
+            return;
+        }
+
         var menu = new ContextMenu();
         Add(sector.HasAssignment ? "Replace action…" : "Assign action…", SectorEditMode.ChooseAction);
         Add("Assign website link…", SectorEditMode.ChooseWebsite);
         Add("Assign folder or drive…", SectorEditMode.ChooseFolder);
         Add("Edit sector in menu editor", SectorEditMode.Editor);
-        menu.PlacementTarget = RadialControl;
-        menu.Placement = System.Windows.Controls.Primitives.PlacementMode.MousePoint;
-        _editorMenu = menu;
-        menu.Closed += (_, _) =>
-        {
-            _editorMenu = null;
-            QueueOutsideDismissal();
-        };
-        menu.IsOpen = true;
+        ShowSectorEditor(menu);
 
         void Add(string label, SectorEditMode mode)
         {
@@ -163,7 +162,81 @@ public partial class RadialMenuWindow : OverlayWindow
         }
     }
 
-    private async void OnEmptySectorClicked(object? sender, RadialSector sector) => await OpenEditorAsync(sector, SectorEditMode.ChooseAction);
+    private void ShowSectorEditor(ContextMenu menu)
+    {
+        menu.PlacementTarget = RadialControl;
+        menu.Placement = System.Windows.Controls.Primitives.PlacementMode.MousePoint;
+        _editorMenu = menu;
+        menu.Closed += (_, _) =>
+        {
+            _editorMenu = null;
+            QueueOutsideDismissal();
+        };
+        menu.IsOpen = true;
+    }
+
+    private void OpenContextSectorEditor(RadialSector sector)
+    {
+        if (!CanInteract || _selecting || _glass.LockMenus || _contextDial is not { } context ||
+            context.Snapshot.IsExpired || !ReferenceEquals(context.Menu, _menu)) return;
+
+        var registry = _serviceProvider.GetRequiredService<ContextActionRegistry>();
+        var menu = new ContextMenu();
+        var assigned = context.Actions[sector.Index]?.Id;
+        foreach (var action in registry.GetCompatibleActions(context.Snapshot))
+        {
+            var item = new MenuItem { Header = action.Name, ToolTip = action.Description,
+                IsCheckable = true, IsChecked = action.Id == assigned };
+            item.Click += async (_, _) =>
+            {
+                if (action.Id != assigned) await SaveContextSectorAsync(context.Menu, sector.Index, action.Id);
+            };
+            menu.Items.Add(item);
+        }
+        if (assigned != null)
+        {
+            menu.Items.Add(new Separator());
+            var remove = new MenuItem { Header = "Remove action" };
+            remove.Click += async (_, _) => await SaveContextSectorAsync(context.Menu, sector.Index, null);
+            menu.Items.Add(remove);
+        }
+
+        if (menu.Items.Count > 0) ShowSectorEditor(menu);
+    }
+
+    private async Task SaveContextSectorAsync(RadialMenu menu, int index, string? actionId)
+    {
+        if (!CanInteract || _selecting || _contextDial is not { } context ||
+            !ReferenceEquals(context.Menu, menu) || !ReferenceEquals(_menu, menu) || context.Snapshot.IsExpired) return;
+        _selecting = true;
+        try
+        {
+            var repository = _serviceProvider.GetRequiredService<ISettingsRepository>();
+            var registry = _serviceProvider.GetRequiredService<ContextActionRegistry>();
+            var settings = await repository.GetAsync();
+            if (!CanInteract || !ReferenceEquals(_menu, menu) || context.Snapshot.IsExpired || settings.Glass.LockMenus ||
+                !ContextDialLayout.Assign(context.Snapshot, registry, settings.Glass, context.Actions, index, actionId))
+                return;
+
+            await repository.SaveAsync(settings);
+            if (CanInteract && ReferenceEquals(_menu, menu) &&
+                ContextDialLayout.Create(context.Snapshot, registry, settings.Glass) is { } updated)
+                LoadContextMenu(updated.Menu, context.Snapshot, updated.Actions, _regularRoot);
+        }
+        catch (DbException ex)
+        {
+            _serviceProvider.GetRequiredService<ILogger<RadialMenuWindow>>()
+                .LogError(ex, "Could not save contextual dial layout. Session={SessionId}", Session?.Id);
+            if (CanInteract) Report(ActionResult.Fail("Orbit could not save the contextual dial."));
+        }
+        finally { _selecting = false; }
+    }
+
+    private async void OnEmptySectorClicked(object? sender, RadialSector sector)
+    {
+        if (_contextSnapshot != null) OpenContextSectorEditor(sector);
+        else await OpenEditorAsync(sector, SectorEditMode.ChooseAction);
+    }
 
     private void CloseWithFade()
     {
@@ -265,7 +338,7 @@ public partial class RadialMenuWindow : OverlayWindow
         }
     }
 
-    public void LoadContextMenu(RadialMenu menu, ContextSnapshot snapshot, IReadOnlyList<ContextActionDescriptor> actions,
+    public void LoadContextMenu(RadialMenu menu, ContextSnapshot snapshot, IReadOnlyList<ContextActionDescriptor?> actions,
         RadialMenu? regularMenu = null)
     {
         ResetVolumeWheel();
@@ -277,7 +350,7 @@ public partial class RadialMenuWindow : OverlayWindow
 
         for (int i = 0; i < actions.Count && i < menu.Sectors.Count; i++)
         {
-            _contextActions[menu.Sectors[i].Id] = actions[i];
+            if (actions[i] is { } action) _contextActions[menu.Sectors[i].Id] = action;
         }
 
         var title = snapshot.PrimaryContextType switch
@@ -291,7 +364,9 @@ public partial class RadialMenuWindow : OverlayWindow
         };
 
         RadialControl.SetContextInfo(title, regularMenu == null ? "CONTEXT" : "MAIN MENU",
-            regularMenu == null ? null : "Open the main menu (Tab)");
+            regularMenu == null
+                ? (_glass.LockMenus ? null : "Right-click a sector to customize")
+                : (_glass.LockMenus ? "Open the main menu (Tab)" : "Open the main menu (Tab) · Right-click a sector to customize"));
         RadialControl.SetMenu(menu, contextual: true);
     }
 

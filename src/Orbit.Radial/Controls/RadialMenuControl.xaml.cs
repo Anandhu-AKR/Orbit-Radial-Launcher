@@ -83,7 +83,7 @@ public partial class RadialMenuControl : UserControl
         PreviewMouseDown += FreezeRotationAtPointer;
         MouseRightButtonUp += (_, e) =>
         {
-            if (!AllowEditing || _contextual) return;
+            if (!AllowEditing) return;
             var index = Hit(e.GetPosition(this));
             if (index < 0 || _menu == null || index >= _menu.SectorCount) return;
             e.Handled = true;
@@ -219,7 +219,7 @@ public partial class RadialMenuControl : UserControl
             RenderTransform = ring.Rotation,
             Tag = sector
         };
-        if (sector.IsEnabled && (sector.HasAssignment || _contextual || AllowEditing))
+        if ((sector.IsEnabled && (sector.HasAssignment || _contextual || AllowEditing)) || (_contextual && AllowEditing && !sector.HasAssignment))
         {
             path.Cursor = Cursors.Hand;
             path.ToolTip = _contextual || sector.HasAssignment ? sector.Label : "Add action";
@@ -513,13 +513,13 @@ public partial class RadialMenuControl : UserControl
     private void OnMouseLeftButtonUp(object sender, MouseButtonEventArgs e)
     {
         var index = Hit(e.GetPosition(this));
-        if (index >= 0 && _sectorPaths[index].Tag is RadialSector { IsEnabled: true } sector)
+        if (index >= 0 && _sectorPaths[index].Tag is RadialSector sector)
         {
-            if (!_contextual && !sector.HasAssignment && EmptySectorClicked != null)
+            if (!sector.HasAssignment && EmptySectorClicked != null)
             {
-                if (AllowEditing) EmptySectorClicked.Invoke(this, sector);
+                if (AllowEditing && (sector.IsEnabled || _contextual)) EmptySectorClicked.Invoke(this, sector);
             }
-            else SectorSelected?.Invoke(this, sector);
+            else if (sector.IsEnabled) SectorSelected?.Invoke(this, sector);
         }
     }
 }
