@@ -64,6 +64,7 @@ public partial class RadialMenuWindow : OverlayWindow
         RadialControl.CenterHubClicked += OnCenterHubClicked;
         RadialControl.CenterDragStarted += OnCenterDragStarted;
         RadialControl.CenterDragCancelled += OnCenterDragCancelled;
+        RadialControl.SectorHovered += OnSectorHovered;
         RadialControl.CenterDragMenuEnabled = true;
         RadialControl.SectorEditRequested += OnSectorEditRequested;
         RadialControl.EmptySectorClicked += OnEmptySectorClicked;
@@ -153,6 +154,11 @@ public partial class RadialMenuWindow : OverlayWindow
     private void OnSectorEditRequested(object? sender, RadialSector sector)
     {
         if (!CanInteract || _selecting || _glass.LockMenus) return;
+        if (_currentQuickTextDial != null && sector.ActionId is { } qtId && _quickTextSectors.TryGetValue(qtId, out var qtSnippet))
+        {
+            OpenQuickTextContextMenu(qtSnippet);
+            return;
+        }
         if (_contextSnapshot != null)
         {
             OpenContextSectorEditor(sector);
@@ -347,10 +353,13 @@ public partial class RadialMenuWindow : OverlayWindow
     public void LoadMenu(RadialMenu menu)
     {
         ResetVolumeWheel();
+        HideSnippetPreview();
+        RadialControl.SetPresentationMode(RadialPresentationMode.StandardActionRing);
         _menu = menu;
         _contextSnapshot = null;
         _contextActions.Clear();
         _inlineDialActions.Clear();
+        _quickTextSectors.Clear();
         _currentFolderDial = null;
         _currentQuickTextDial = null;
         _folderFilter = string.Empty;
@@ -473,145 +482,6 @@ public partial class RadialMenuWindow : OverlayWindow
         }
         catch (COMException)
         {
-        }
-    }
-
-    private async Task LoadQuickTextDialAsync(string? categoryId = null, string? categoryName = null, bool pushHistory = false)
-    {
-        var snippetRepo = _serviceProvider.GetRequiredService<ISnippetRepository>();
-        var categoryRepo = _serviceProvider.GetRequiredService<ISnippetCategoryRepository>();
-        var allSnippets = (await snippetRepo.GetAllAsync()).ToList();
-        var categories = (await categoryRepo.GetOrderedAsync()).ToList();
-        if (!CanInteract || SessionToken.IsCancellationRequested) return;
-
-        if (pushHistory)
-        {
-            if (_currentQuickTextDial is { } currentQuick)
-                _quickTextHistory.Push(currentQuick);
-            else if (_menu != null)
-                _menuHistory.Push(_menu);
-        }
-
-        ResetVolumeWheel();
-        _contextSnapshot = null;
-        _contextActions.Clear();
-        _inlineDialActions.Clear();
-        _outerSectors.Clear();
-        _currentFolderDial = null;
-        _currentQuickTextDial = (categoryId, categoryName);
-
-        var title = categoryId == null ? "Quick Text" : (categoryName ?? "Snippets");
-        var dialMenu = new RadialMenu { Name = title, SectorCount = 6 };
-        _menu = dialMenu;
-
-        if (categoryId == null)
-        {
-            var featured = allSnippets
-                .OrderByDescending(s => s.IsPinned)
-                .ThenByDescending(s => s.IsFavorite)
-                .ThenByDescending(s => s.UsageCount)
-                .Take(4)
-                .ToList();
-            foreach (var snippet in featured)
-                AddSnippetSector(dialMenu.Sectors, snippet, inner: true);
-            while (dialMenu.Sectors.Count < 4)
-                AddInner("Search Picker", "\uE721", OpenPickerAsync);
-            AddInner("Search Picker", "\uE721", OpenPickerAsync);
-            AddInner("Back", "\uE72B", async () =>
-            {
-                if (!await NavigateBackAsync()) CloseWithFade();
-            });
-
-            foreach (var cat in categories.Take(8))
-            {
-                var capturedCat = cat;
-                var id = $"qt-cat-{_outerSectors.Count}";
-                _inlineDialActions[id] = () => LoadQuickTextDialAsync(capturedCat.Id, capturedCat.Name, pushHistory: true);
-                _outerSectors.Add(new RadialSector
-                {
-                    Index = _outerSectors.Count,
-                    Label = cat.Name,
-                    ActionId = id,
-                    IconGlyph = cat.IconGlyph,
-                    IsEnabled = true
-                });
-            }
-        }
-        else
-        {
-            var inCategory = allSnippets
-                .Where(s => string.Equals(s.CategoryId, categoryId, StringComparison.Ordinal))
-                .OrderByDescending(s => s.IsPinned)
-                .ThenByDescending(s => s.UsageCount)
-                .ToList();
-
-            foreach (var snippet in inCategory.Take(4))
-                AddSnippetSector(dialMenu.Sectors, snippet, inner: true);
-            while (dialMenu.Sectors.Count < 4)
-                AddInner("No more", "\uE8C8", () => Task.CompletedTask, enabled: false);
-            AddInner("Search Picker", "\uE721", OpenPickerAsync);
-            AddInner("Back", "\uE72B", async () =>
-            {
-                if (!await NavigateBackAsync()) CloseWithFade();
-            });
-
-            foreach (var snippet in inCategory.Skip(4).Take(8))
-                AddSnippetSector(_outerSectors, snippet, inner: false);
-        }
-
-        RadialControl.SetContextInfo(title, categoryId == null ? "QUICK TEXT" : "CATEGORY",
-            categoryId == null
-                ? "Click a snippet to insert · Click outer category for sub-dial"
-                : "Click a snippet to insert · Click center or Backspace to go back");
-        RadialControl.SetMenu(dialMenu, outerSectors: _outerSectors.Count > 0 ? _outerSectors : null);
-
-        Task OpenPickerAsync()
-        {
-            if (Session == null || !_serviceProvider.GetRequiredService<OverlayLauncher>()
-                .TryQueueOverlay(ActionType.OpenQuickTextPicker, Session))
-                Report(ActionResult.Fail("Orbit could not open Quick Text picker."));
-            else
-                Dismiss();
-            return Task.CompletedTask;
-        }
-
-        void AddInner(string label, string glyph, Func<Task> handler, bool enabled = true)
-        {
-            var id = $"qt-inner-{dialMenu.Sectors.Count}";
-            _inlineDialActions[id] = handler;
-            dialMenu.Sectors.Add(new RadialSector
-            {
-                MenuId = dialMenu.Id,
-                Index = dialMenu.Sectors.Count,
-                Label = label,
-                ActionId = id,
-                IconGlyph = glyph,
-                IsEnabled = enabled
-            });
-        }
-
-        void AddSnippetSector(ICollection<RadialSector> target, Snippet snippet, bool inner)
-        {
-            var captured = snippet;
-            var id = $"qt-snip-{(inner ? "i" : "o")}-{target.Count}";
-            _inlineDialActions[id] = async () =>
-            {
-                await ExecuteAfterDismissalAsync(async ct =>
-                {
-                    var svc = _serviceProvider.GetRequiredService<SnippetInsertionService>();
-                    var paste = captured.InsertionMode == InsertionMode.PasteToApplication;
-                    Report(await svc.UseAsync(captured, paste, Session?.InputTarget ?? default, ct));
-                });
-            };
-            target.Add(new RadialSector
-            {
-                MenuId = dialMenu.Id,
-                Index = target.Count,
-                Label = snippet.Title,
-                ActionId = id,
-                IconGlyph = snippet.IconGlyph,
-                IsEnabled = true
-            });
         }
     }
 
@@ -896,9 +766,23 @@ public partial class RadialMenuWindow : OverlayWindow
 
     private void OnTextInput(object sender, TextCompositionEventArgs e)
     {
-        if (!CanInteract || _selecting || _fading || _currentFolderDial is not { } folderDial) return;
+        if (!CanInteract || _selecting || _fading) return;
         if (string.IsNullOrEmpty(e.Text)) return;
         var ch = e.Text[0];
+
+        if (_currentQuickTextDial is { } qtDial && !RadialControl.IsLevelDialActive)
+        {
+            if (char.IsControl(ch)) return;
+            if (!_quickTextFilterActive && _quickTextFilter.Length == 0 && ch is 'q' or 'Q' or 'e' or 'E') return;
+            if (_quickTextFilter.Length >= 32) return;
+            _quickTextFilterActive = true;
+            _quickTextFilter += ch;
+            _ = LoadQuickTextDialAsync(qtDial.CategoryId, qtDial.CategoryName, pushHistory: false, page: 0, filter: _quickTextFilter);
+            e.Handled = true;
+            return;
+        }
+
+        if (_currentFolderDial is not { } folderDial) return;
         if (ch == '/')
         {
             _folderFilterActive = true;
@@ -918,6 +802,26 @@ public partial class RadialMenuWindow : OverlayWindow
 
     private async void OnKeyDown(object sender, KeyEventArgs e)
     {
+        if (_currentQuickTextDial is { } qtDial && !RadialControl.IsLevelDialActive && !_selecting && CanInteract)
+        {
+            if (e.Key == Key.Back && (_quickTextFilter.Length > 0 || _quickTextFilterActive))
+            {
+                if (_quickTextFilter.Length > 0) _quickTextFilter = _quickTextFilter[..^1];
+                if (_quickTextFilter.Length == 0) _quickTextFilterActive = false;
+                await LoadQuickTextDialAsync(qtDial.CategoryId, qtDial.CategoryName, pushHistory: false, page: 0, filter: _quickTextFilter);
+                e.Handled = true;
+                return;
+            }
+            if (e.Key == Key.Escape && (_quickTextFilterActive || _quickTextFilter.Length > 0))
+            {
+                _quickTextFilter = string.Empty;
+                _quickTextFilterActive = false;
+                await LoadQuickTextDialAsync(qtDial.CategoryId, qtDial.CategoryName, pushHistory: false, page: 0, filter: string.Empty);
+                e.Handled = true;
+                return;
+            }
+        }
+
         if (_currentFolderDial is { } folderDial && !_selecting && CanInteract)
         {
             if (e.Key == Key.F && Keyboard.Modifiers == WpfModifiers.Control)
@@ -1007,6 +911,12 @@ public partial class RadialMenuWindow : OverlayWindow
                 e.Handled = true;
                 break;
             case Key.Enter:
+                if (RadialControl.IsLevelDialActive && _carouselConfirmAction != null)
+                {
+                    _carouselConfirmAction();
+                    e.Handled = true;
+                    break;
+                }
                 RadialControl.SelectHighlighted();
                 e.Handled = true;
                 break;
@@ -1130,6 +1040,7 @@ public partial class RadialMenuWindow : OverlayWindow
         RadialControl.CenterHubClicked -= OnCenterHubClicked;
         RadialControl.CenterDragStarted -= OnCenterDragStarted;
         RadialControl.CenterDragCancelled -= OnCenterDragCancelled;
+        RadialControl.SectorHovered -= OnSectorHovered;
         RadialControl.SectorEditRequested -= OnSectorEditRequested;
         RadialControl.EmptySectorClicked -= OnEmptySectorClicked;
         KeyDown -= OnKeyDown;

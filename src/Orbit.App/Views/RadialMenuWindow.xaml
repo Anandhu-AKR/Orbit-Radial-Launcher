@@ -4,10 +4,41 @@
         xmlns:views="clr-namespace:Orbit.App.Views"
         xmlns:controls="clr-namespace:Orbit.Radial.Controls;assembly=Orbit.Radial"
         AutomationProperties.AutomationId="Orbit.Radial"
-        Title="Orbit Radial Menu" Width="400" Height="400"
+        Title="Orbit Radial Menu" Width="400" SizeToContent="Height"
         WindowStyle="None" AllowsTransparency="True" Background="Transparent"
         Topmost="True" ShowInTaskbar="False">
-    <Grid>
+    <StackPanel>
         <controls:RadialMenuControl x:Name="RadialControl" Width="400" Height="400" />
-    </Grid>
+        <Border x:Name="PreviewCard"
+                Visibility="Collapsed"
+                IsHitTestVisible="False"
+                Focusable="False"
+                Margin="20,-6,20,12"
+                Padding="14,10"
+                MaxHeight="145"
+                CornerRadius="14"
+                BorderThickness="1"
+                BorderBrush="#40CBD5E1"
+                Background="#EB0F172A">
+            <StackPanel>
+                <DockPanel Margin="0,0,0,5">
+                    <TextBlock x:Name="PreviewTitle"
+                               FontSize="12.5" FontWeight="SemiBold"
+                               Foreground="#F8FAFC" TextTrimming="CharacterEllipsis" />
+                    <TextBlock x:Name="PreviewMeta"
+                               DockPanel.Dock="Right"
+                               HorizontalAlignment="Right"
+                               Margin="8,0,0,0"
+                               FontSize="10.5" Foreground="#94A3B8" />
+                </DockPanel>
+                <TextBlock x:Name="PreviewBody"
+                           FontFamily="Consolas, Segoe UI"
+                           FontSize="11.5"
+                           Foreground="#CBD5E1"
+                           TextWrapping="Wrap"
+                           TextTrimming="CharacterEllipsis"
+                           MaxHeight="92" />
+            </StackPanel>
+        </Border>
+    </StackPanel>
 </views:OverlayWindow>

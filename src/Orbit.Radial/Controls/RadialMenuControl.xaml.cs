@@ -66,6 +66,10 @@ public partial class RadialMenuControl : UserControl
     public event EventHandler? CenterHubClicked;
     public event EventHandler? CenterDragStarted;
     public event EventHandler? CenterDragCancelled;
+    public event EventHandler<RadialSector?>? SectorHovered;
+    public Orbit.Core.Models.RadialPresentationMode PresentationMode { get; private set; } = Orbit.Core.Models.RadialPresentationMode.StandardActionRing;
+
+    public void SetPresentationMode(Orbit.Core.Models.RadialPresentationMode mode) => PresentationMode = mode;
     public event EventHandler<RadialSector>? SectorEditRequested;
     public event EventHandler<RadialSector>? EmptySectorClicked;
     public Func<RadialSector, int, bool>? AdjustSector { get; set; }
@@ -841,6 +845,7 @@ public partial class RadialMenuControl : UserControl
         {
             UpdateHover(idx);
             _hoveredIndex = idx;
+            SectorHovered?.Invoke(this, idx >= 0 && idx < _sectorPaths.Count ? _sectorPaths[idx].Tag as RadialSector : null);
         }
     }
 
@@ -868,6 +873,7 @@ public partial class RadialMenuControl : UserControl
         if (_keyboardSelection) return;
         UpdateHover(-1);
         _hoveredIndex = -1;
+        SectorHovered?.Invoke(this, null);
     }
 
     private void UpdateHover(int activeIndex)
