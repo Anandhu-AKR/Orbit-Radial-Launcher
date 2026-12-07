@@ -6,6 +6,7 @@ using System.Windows.Media.Imaging;
 using Microsoft.Extensions.DependencyInjection;
 using Orbit.Actions.ActionRegistry;
 using Orbit.Actions.Browser;
+using Orbit.Actions.Packs;
 using Orbit.App.ViewModels;
 using Orbit.Core.Interfaces;
 using Orbit.Core.Models;
@@ -65,38 +66,20 @@ public partial class RadialMenuWindow
             }
             catch { }
         }
-        if (process is "code" or "cursor" or "devenv" or "windsurf" or "rider64")
-        {
-            AddOuter("Terminal", "\uE756", () => SendTargetShortcutAsync(0x11, 0xC0)); // Ctrl+`
-            AddOuter("Cmd Palette", "\uE756", () => SendTargetShortcutAsync(0x11, 0x10, 0x50)); // Ctrl+Shift+P
-            AddOuter("Quick Open", "\uE721", () => SendTargetShortcutAsync(0x11, 0x50)); // Ctrl+P
-            AddOuter("Format", "\uE943", () => SendTargetShortcutAsync(0x10, 0x12, 0x46)); // Shift+Alt+F
-            AddOuter("Find Files", "\uE721", () => SendTargetShortcutAsync(0x11, 0x10, 0x46)); // Ctrl+Shift+F
-            AddOuter("Sidebar", "\uE8A0", () => SendTargetShortcutAsync(0x11, 0x42)); // Ctrl+B
-            AddOuter("Clipboard", "\uE77F", () => LoadClipboardDialAsync(pushHistory: true));
-            AddOuter("Timer", "\uE823", () => { LoadTimerDial(pushHistory: true); return Task.CompletedTask; });
-        }
-        else if (BrowserCatalog.Detect(process) is { } browser && _glass.EnableBrowserContextRing)
+        if (BrowserCatalog.Detect(process) is { } browser && _glass.EnableBrowserContextRing)
         {
             LoadBrowserOuterSectors(browser);
         }
-        else if (process is "explorer")
+        else if (AppContextCatalog.Detect(process) is { } pack)
         {
-            AddOuter("New Folder", "\uE8F4", () => SendTargetShortcutAsync(0x11, 0x10, 0x4E)); // Ctrl+Shift+N
-            AddOuter("Refresh", "\uE72C", () => SendTargetShortcutAsync(0x74)); // F5
-            AddOuter("Properties", "\uE946", () => SendTargetShortcutAsync(0x12, 0x0D)); // Alt+Enter
-            AddOuter("Address", "\uE70F", () => SendTargetShortcutAsync(0x12, 0x44)); // Alt+D
-            AddOuter("Search", "\uE721", () => SendTargetShortcutAsync(0x11, 0x46)); // Ctrl+F
-            AddOuter("Drive C:", "\uE838", () => { LoadFolderDial(@"C:\", 0, pushHistory: true); return Task.CompletedTask; });
-            AddOuter("Clipboard", "\uE77F", () => LoadClipboardDialAsync(pushHistory: true));
-            AddOuter("Capture", "\uE722", () => { LoadCaptureDial(pushHistory: true); return Task.CompletedTask; });
+            LoadAppPackOuterSectors(pack);
         }
         else
         {
             AddOuter("Clipboard", "\uE77F", () => LoadClipboardDialAsync(pushHistory: true));
             AddOuter("Capture", "\uE722", () => { LoadCaptureDial(pushHistory: true); return Task.CompletedTask; });
-            AddOuter("Timer", "\uE823", () => { LoadTimerDial(pushHistory: true); return Task.CompletedTask; });
-            AddOuter("Workspaces", "\uE7F4", () => { LoadWorkspacesDial(pushHistory: true); return Task.CompletedTask; });
+            AddOuter("Engineering", "\uE8EF", () => { LoadEngineeringDial(pushHistory: true); return Task.CompletedTask; });
+            AddOuter("Desktop", "\uE7C4", () => { LoadAppPackRing(AppContextCatalog.GetDesktopPack(), pushHistory: true); return Task.CompletedTask; });
             AddOuter("Brightness", "\uE706", () => { ShowLevel(ActionType.OpenBrightness); return Task.CompletedTask; });
             AddOuter("Prev Track", "\uE892", () => SendMediaKey(0xB1, "Previous Track"));
             AddOuter("Play / Pause", "\uE768", () => SendMediaKey(0xB3, "Play / Pause"));

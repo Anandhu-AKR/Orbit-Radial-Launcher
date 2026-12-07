@@ -1,6 +1,7 @@
 using System.Data;
 using System.Globalization;
 using System.IO;
+using System.IO.Compression;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -8,6 +9,7 @@ using System.Text.RegularExpressions;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Orbit.Actions.ActionRegistry;
+using Orbit.Actions.Tools;
 using Orbit.Core.Interfaces;
 using Orbit.Core.Models;
 using Orbit.Windows.Processes;
@@ -413,6 +415,26 @@ public partial class ContextActionRegistry
 
         _descriptors.Add(new ContextActionDescriptor
         {
+            Id = "ctx.text.base_convert",
+            Name = "Dec / Hex / Bin",
+            Description = "Convert integer or hex/binary literal across bases and copy",
+            IconGlyph = "\uE8EF",
+            Color = "#10B981",
+            SupportedContext = ContextType.TextSelection,
+            Order = 19,
+            CanExecute = snap => EngineeringToolkit.TryFormatNumberBases(snap.SelectedText, out _),
+            CustomExecution = async (snap, sp) =>
+            {
+                if (!EngineeringToolkit.TryFormatNumberBases(snap.SelectedText, out var formatted))
+                    return ActionResult.Fail("Selection is not a valid integer, 0x hex, or 0b binary literal.");
+                await sp.GetRequiredService<IClipboardService>().SetTextAsync(formatted);
+                sp.GetRequiredService<INotificationService>().ShowSuccess(formatted, "Base Converter");
+                return ActionResult.Ok();
+            }
+        });
+
+        _descriptors.Add(new ContextActionDescriptor
+        {
             Id = "ctx.text.convert_color",
             Name = "Hex ↔ RGB",
             Description = "Convert selected color between Hex and RGB",
@@ -744,6 +766,141 @@ public partial class ContextActionRegistry
             }
         });
 
+        _descriptors.Add(new ContextActionDescriptor
+        {
+            Id = "ctx.file.total_size",
+            Name = "Total Size",
+            Description = "Calculate combined size of selected files and copy",
+            IconGlyph = "\uE946",
+            Color = "#06B6D4",
+            SupportedContext = ContextType.FileSelection,
+            Order = 6,
+            CanExecute = snap => snap.SelectedFilePaths.Any(File.Exists),
+            CustomExecution = async (snap, sp) =>
+            {
+                long total = snap.SelectedFilePaths.Where(File.Exists).Sum(p => new FileInfo(p).Length);
+                string formatted = FormatByteSize(total);
+                await sp.GetRequiredService<IClipboardService>().SetTextAsync(formatted);
+                sp.GetRequiredService<INotificationService>().ShowSuccess($"{formatted} ({snap.SelectedFilePaths.Count} item(s))", "File Size");
+                return ActionResult.Ok();
+            }
+        });
+
+        _descriptors.Add(new ContextActionDescriptor
+        {
+            Id = "ctx.file.zip_create",
+            Name = "Create ZIP",
+            Description = "Archive selected files into a new ZIP without altering originals",
+            IconGlyph = "\uE8F1",
+            Color = "#6366F1",
+            SupportedContext = ContextType.FileSelection,
+            Order = 7,
+            CanExecute = snap => snap.SelectedFilePaths.Any(File.Exists),
+            CustomExecution = (snap, sp) =>
+            {
+                try
+                {
+                    var files = snap.SelectedFilePaths.Where(File.Exists).ToArray();
+                    if (files.Length == 0) return Task.FromResult(ActionResult.Fail("No files selected."));
+                    var dir = Path.GetDirectoryName(files[0])!;
+                    var baseName = files.Length == 1 ? Path.GetFileNameWithoutExtension(files[0]) : "Orbit-Archive";
+                    var zipPath = Path.Combine(dir, $"{baseName}.zip");
+                    int n = 2;
+                    while (File.Exists(zipPath))
+                        zipPath = Path.Combine(dir, $"{baseName} ({n++}).zip");
+
+                    using var archive = ZipFile.Open(zipPath, ZipArchiveMode.Create);
+                    foreach (var file in files)
+                        archive.CreateEntryFromFile(file, Path.GetFileName(file), CompressionLevel.Optimal);
+
+                    sp.GetRequiredService<INotificationService>().ShowSuccess($"Created {Path.GetFileName(zipPath)}", "Archive");
+                    return Task.FromResult(ActionResult.Ok());
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                {
+                    return Task.FromResult(ActionResult.Fail("Could not create ZIP archive."));
+                }
+            }
+        });
+
+        _descriptors.Add(new ContextActionDescriptor
+        {
+            Id = "ctx.file.zip_extract",
+            Name = "Extract ZIP",
+            Description = "Safely extract ZIP archive into a new folder",
+            IconGlyph = "\uE8B7",
+            Color = "#10B981",
+            SupportedContext = ContextType.FileSelection,
+            Order = 8,
+            CanExecute = snap => snap.SelectedFilePaths.Count == 1 &&
+                File.Exists(snap.SelectedFilePaths[0]) &&
+                string.Equals(Path.GetExtension(snap.SelectedFilePaths[0]), ".zip", StringComparison.OrdinalIgnoreCase),
+            CustomExecution = (snap, sp) =>
+            {
+                try
+                {
+                    var zipPath = snap.SelectedFilePaths[0];
+                    var parent = Path.GetDirectoryName(zipPath)!;
+                    var destBase = Path.Combine(parent, Path.GetFileNameWithoutExtension(zipPath));
+                    var destDir = destBase;
+                    int n = 2;
+                    while (Directory.Exists(destDir))
+                        destDir = $"{destBase} ({n++})";
+
+                    Directory.CreateDirectory(destDir);
+                    var fullDest = Path.GetFullPath(destDir) + Path.DirectorySeparatorChar;
+                    long totalExtracted = 0;
+                    const long MaxExtractBytes = 512L * 1024 * 1024;
+
+                    using var archive = ZipFile.OpenRead(zipPath);
+                    foreach (var entry in archive.Entries)
+                    {
+                        var targetPath = Path.GetFullPath(Path.Combine(destDir, entry.FullName));
+                        if (!targetPath.StartsWith(fullDest, StringComparison.OrdinalIgnoreCase))
+                            return Task.FromResult(ActionResult.Fail("Blocked unsafe archive path traversal."));
+                        totalExtracted += entry.Length;
+                        if (totalExtracted > MaxExtractBytes)
+                            return Task.FromResult(ActionResult.Fail("Archive exceeds 512 MB safety limit."));
+                        if (string.IsNullOrEmpty(entry.Name))
+                        {
+                            Directory.CreateDirectory(targetPath);
+                            continue;
+                        }
+                        Directory.CreateDirectory(Path.GetDirectoryName(targetPath)!);
+                        entry.ExtractToFile(targetPath, overwrite: false);
+                    }
+
+                    sp.GetRequiredService<INotificationService>().ShowSuccess($"Extracted to {Path.GetFileName(destDir)}", "Archive");
+                    return Task.FromResult(ActionResult.Ok());
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
+                {
+                    return Task.FromResult(ActionResult.Fail("Could not extract ZIP archive."));
+                }
+            }
+        });
+
+        _descriptors.Add(new ContextActionDescriptor
+        {
+            Id = "ctx.file.img_dimensions",
+            Name = "Image Size",
+            Description = "Read image pixel dimensions and copy",
+            IconGlyph = "\uEB9F",
+            Color = "#EC4899",
+            SupportedContext = ContextType.FileSelection,
+            Order = 9,
+            CanExecute = snap => snap.SelectedFilePaths.Count == 1 && TryReadImageDimensions(snap.SelectedFilePaths[0], out _, out _),
+            CustomExecution = async (snap, sp) =>
+            {
+                if (!TryReadImageDimensions(snap.SelectedFilePaths[0], out int w, out int h))
+                    return ActionResult.Fail("Could not read image dimensions.");
+                var text = $"{w} × {h}";
+                await sp.GetRequiredService<IClipboardService>().SetTextAsync(text);
+                sp.GetRequiredService<INotificationService>().ShowSuccess(text, "Image Dimensions");
+                return ActionResult.Ok();
+            }
+        });
+
         // =====================================================================
         // FOLDER ACTIONS
         // =====================================================================
@@ -1027,6 +1184,54 @@ public partial class ContextActionRegistry
         if (string.IsNullOrWhiteSpace(text) || text.Length > 260) return false;
         if (Directory.Exists(text)) { path = text; isDirectory = true; return true; }
         if (File.Exists(text)) { path = text; isDirectory = false; return true; }
+        return false;
+    }
+
+    private static string FormatByteSize(long bytes) => bytes switch
+    {
+        < 1024 => $"{bytes} B",
+        < 1024 * 1024 => $"{bytes / 1024.0:F1} KB",
+        < 1024 * 1024 * 1024 => $"{bytes / (1024.0 * 1024.0):F2} MB",
+        _ => $"{bytes / (1024.0 * 1024.0 * 1024.0):F2} GB"
+    };
+
+    private static bool TryReadImageDimensions(string path, out int width, out int height)
+    {
+        width = 0;
+        height = 0;
+        if (!File.Exists(path)) return false;
+        var ext = Path.GetExtension(path).ToLowerInvariant();
+        try
+        {
+            using var fs = File.OpenRead(path);
+            using var br = new BinaryReader(fs);
+            if (ext == ".png" && fs.Length >= 24)
+            {
+                var sig = br.ReadBytes(8);
+                if (sig[0] != 0x89 || sig[1] != 0x50) return false;
+                fs.Seek(16, SeekOrigin.Begin);
+                width = (br.ReadByte() << 24) | (br.ReadByte() << 16) | (br.ReadByte() << 8) | br.ReadByte();
+                height = (br.ReadByte() << 24) | (br.ReadByte() << 16) | (br.ReadByte() << 8) | br.ReadByte();
+                return width > 0 && height > 0;
+            }
+            if (ext == ".bmp" && fs.Length >= 26)
+            {
+                if (br.ReadByte() != 'B' || br.ReadByte() != 'M') return false;
+                fs.Seek(18, SeekOrigin.Begin);
+                width = br.ReadInt32();
+                height = Math.Abs(br.ReadInt32());
+                return width > 0 && height > 0;
+            }
+            if (ext == ".gif" && fs.Length >= 10)
+            {
+                var hdr = br.ReadBytes(6);
+                if (hdr[0] != 'G' || hdr[1] != 'I' || hdr[2] != 'F') return false;
+                width = br.ReadUInt16();
+                height = br.ReadUInt16();
+                return width > 0 && height > 0;
+            }
+        }
+        catch { }
         return false;
     }
 }
