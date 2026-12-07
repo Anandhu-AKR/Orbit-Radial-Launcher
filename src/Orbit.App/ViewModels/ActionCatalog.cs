@@ -9,7 +9,7 @@ namespace Orbit.App.ViewModels;
 public enum AssignmentKind { Action, Snippet, Workflow, Submenu, Application, Bookmark, Favorite, PackagedApplication, Folder, Website }
 
 public sealed record ActionAssignment(string Id, string Name, AssignmentKind Kind,
-    string Category, string Icon, string Description)
+    string Category, string Icon, string Description, string Arguments = "")
 {
     public string DisplayName => $"{Kind} · {Name}";
 }
@@ -62,9 +62,13 @@ public sealed class ActionCatalog(
 
     internal static OrbitAction CreateFolderAction(string path)
     {
-        var target = Path.TrimEndingDirectorySeparator(Path.GetFullPath(path));
-        var label = target.TrimEnd(Path.DirectorySeparatorChar);
-        var name = label[(label.LastIndexOf(Path.DirectorySeparatorChar) + 1)..];
+        var full = Path.GetFullPath(path);
+        var root = Path.GetPathRoot(full);
+        var isRoot = string.Equals(full, root, StringComparison.OrdinalIgnoreCase);
+        var target = isRoot ? full : Path.TrimEndingDirectorySeparator(full);
+        var name = isRoot
+            ? $"{target[..1].ToUpperInvariant()}:"
+            : target[(target.LastIndexOf(Path.DirectorySeparatorChar) + 1)..];
         return new OrbitAction
         {
             Type = ActionType.OpenFolder, Name = name[..Math.Min(name.Length, 120)], Target = target,
@@ -119,6 +123,7 @@ public sealed class ActionCatalog(
         var existing = (await actions.GetAllAsync()).FirstOrDefault(action =>
             action.Type == type && action.IsEnabled &&
             string.Equals(action.Target, id, kind == AssignmentKind.Folder ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal) &&
+            (kind != AssignmentKind.Folder || string.Equals(action.Arguments, choice.Arguments, StringComparison.Ordinal)) &&
             (kind != AssignmentKind.Website || action.Name == choice.Name &&
                 action.BrowserExecutable.Length == 0 && action.Arguments.Length == 0));
         if (existing != null) return existing;
@@ -135,7 +140,8 @@ public sealed class ActionCatalog(
             kind == AssignmentKind.PackagedApplication && !ApplicationLibrary.IsPackagedId(id)) return null;
         var action = new OrbitAction
         {
-            Name = choice.Name, Type = type, Target = id, CategoryName = ActionConfiguration.Category(type), IconGlyph = choice.Icon
+            Name = choice.Name, Type = type, Target = id, Arguments = choice.Arguments,
+            CategoryName = ActionConfiguration.Category(type), IconGlyph = choice.Icon
         };
         return await actions.InsertAsync(action) ? action : null;
     }

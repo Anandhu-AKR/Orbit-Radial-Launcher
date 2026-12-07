@@ -2,6 +2,8 @@ using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
+using System.Windows.Media;
+using System.Windows.Media.Animation;
 using System.Windows.Threading;
 using Orbit.Core.Interfaces;
 using Orbit.Core.Models;
@@ -34,13 +36,40 @@ public partial class LevelWindow : OverlayWindow
         Title = $"Orbit {title}";
         Heading.Text = title;
         Mute.Visibility = audio ? Visibility.Visible : Visibility.Collapsed;
+        ConfigureTheme(title, audio);
         Slider.SmallChange = step;
         Slider.LargeChange = Math.Min(step * 2, 100);
         Knob.MouseLeave += (_, _) => _wheel.Reset();
-        Track.Data = RadialGeometry.CreateSectorGeometry(new Point(82, 82), 69, 73, 225, 495);
+        Track.Data = RadialGeometry.CreateSectorGeometry(new Point(92, 92), 77, 83, 225, 495);
         SetAvailable(false);
-        Loaded += async (_, _) => await DiscoverAsync();
+        Loaded += async (_, _) =>
+        {
+            if (SystemParameters.ClientAreaAnimation)
+            {
+                Opacity = 0;
+                BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(140)));
+            }
+            await DiscoverAsync();
+        };
         _timer.Tick += Tick;
+    }
+
+    private void ConfigureTheme(string title, bool audio)
+    {
+        if (!audio)
+        {
+            HeaderIcon.Text = "\uE706";
+            HeaderIcon.Foreground = new SolidColorBrush(Color.FromRgb(253, 224, 71));
+            HeaderBadge.Background = new SolidColorBrush(Color.FromArgb(34, 245, 158, 11));
+            HeaderBadge.BorderBrush = new SolidColorBrush(Color.FromArgb(102, 245, 158, 11));
+            ArcBrush.GradientStops[0].Color = Color.FromRgb(253, 224, 71);
+            ArcBrush.GradientStops[1].Color = Color.FromRgb(245, 158, 11);
+            ReadingHint.Text = "BRIGHTNESS";
+            return;
+        }
+        bool mic = title.Contains("Micro", StringComparison.OrdinalIgnoreCase);
+        HeaderIcon.Text = mic ? "\uE720" : "\uE767";
+        ReadingHint.Text = mic ? "INPUT" : "VOLUME";
     }
 
     private async Task DiscoverAsync()
@@ -137,13 +166,14 @@ public partial class LevelWindow : OverlayWindow
     private void Draw(double value)
     {
         Reading.Text = $"{Math.Round(value)}%";
-        Arc.Data = value > 0 ? RadialGeometry.CreateSectorGeometry(new Point(82, 82), 68, 74, 225, 225 + value * 2.7) : null;
+        Arc.Data = value > 0 ? RadialGeometry.CreateSectorGeometry(new Point(92, 92), 76, 84, 225, 225 + value * 2.7) : null;
     }
 
     private void LevelChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
     {
         if (_writingView || _device == null) return;
         _pending = e.NewValue;
+        Draw(e.NewValue);
         Status.Text = $"Applying {Math.Round(e.NewValue)}%…";
     }
 
@@ -165,7 +195,7 @@ public partial class LevelWindow : OverlayWindow
     }
     private void ApplyAngle(Point point)
     {
-        var angle = (Math.Atan2(point.Y - 82, point.X - 82) * 180 / Math.PI + 585) % 360;
+        var angle = (Math.Atan2(point.Y - 92, point.X - 92) * 180 / Math.PI + 585) % 360;
         Slider.Value = angle <= 270 ? angle / 2.7 : angle < 315 ? 100 : 0;
     }
     private void Preset_Click(object sender, RoutedEventArgs e)

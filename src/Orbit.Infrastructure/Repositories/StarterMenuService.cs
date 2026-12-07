@@ -47,7 +47,9 @@ public sealed class StarterMenuService(IDatabaseService database)
                 [("All Apps", ActionType.OpenApplications, "", "\uE71D"),
                  ("Running windows", ActionType.OpenAppSwitcher, "", "\uE8A7"),
                  ("Notepad", ActionType.LaunchApplication, "notepad.exe", "\uE70B"),
-                 ("Calculator", ActionType.LaunchApplication, "calc.exe", "\uE8EF")]);
+                 ("Calculator", ActionType.LaunchApplication, "calc.exe", "\uE8EF"),
+                 ("File Explorer", ActionType.OpenFileExplorer, "", "\uE838"),
+                 ("Terminal", ActionType.LaunchTerminal, "", "\uE756")]);
             await AddActionAsync(menu, "Volume", ActionType.OpenVolume, "", "\uE767");
             await AddActionAsync(menu, "Brightness", ActionType.OpenBrightness, "", "\uE706");
             await AddActionAsync(menu, "Quick Text", ActionType.OpenQuickTextPicker, "", "\uE8C8");

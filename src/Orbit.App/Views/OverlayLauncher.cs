@@ -263,7 +263,7 @@ public sealed class OverlayLauncher
             radialWindow.SetActionDetails(await _serviceProvider.GetRequiredService<IRepository<OrbitAction>>().GetAllAsync());
         session.Token.ThrowIfCancellationRequested();
         if (contextual)
-            radialWindow.LoadContextMenu(menu, contextSnapshot!, contextLayout!.Actions, regularMenu);
+            radialWindow.LoadContextMenu(menu, contextSnapshot!, contextLayout!.Actions, regularMenu, contextLayout.OuterActions);
         else
             radialWindow.LoadMenu(menu);
 

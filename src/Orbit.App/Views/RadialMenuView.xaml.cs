@@ -63,38 +63,47 @@ public partial class RadialMenuView : UserControl
 
     private async void ChooseAction_Click(object sender, RoutedEventArgs e) => await ChooseActionAsync();
 
-    internal async Task ChooseActionAsync()
+    internal async Task<bool> ChooseActionAsync()
     {
-        if (_openingAssignment || _viewModel is not { SelectedSector: { } sector, CanEdit: true } vm) return;
+        if (_openingAssignment || _viewModel is not { SelectedSector: { } sector, CanEdit: true } vm) return false;
         _openingAssignment = true;
         try
         {
             var options = await vm.GetAssignmentsAsync();
-            if (!ReferenceEquals(vm.SelectedSector, sector) || !IsVisible) return;
+            if (!ReferenceEquals(vm.SelectedSector, sector) || !IsVisible) return false;
             var picker = new ActionPickerWindow(options, allowDirectActions: true) { Owner = Window.GetWindow(this) };
             if (picker.ShowDialog() == true && picker.Selection is { } selection)
+            {
                 await vm.AssignAsync(selection);
+                return true;
+            }
+            return false;
         }
         catch (Exception ex) when (ex is DbException or System.IO.IOException or UnauthorizedAccessException)
         {
             vm.Status = "Orbit could not load the action picker.";
+            return false;
         }
         finally { _openingAssignment = false; }
     }
 
-    internal Task ChooseFolderAsync() => ChooseDirectAsync(ActionPickerWindow.ChooseFolder);
+    internal Task<bool> ChooseFolderAsync() => ChooseDirectAsync(ActionPickerWindow.ChooseFolder);
 
-    internal Task ChooseWebsiteAsync() => ChooseDirectAsync(WebsiteLinkWindow.Choose);
+    internal Task<bool> ChooseWebsiteAsync() => ChooseDirectAsync(WebsiteLinkWindow.Choose);
 
-    private async Task ChooseDirectAsync(Func<Window, ActionAssignment?> choose)
+    private async Task<bool> ChooseDirectAsync(Func<Window, ActionAssignment?> choose)
     {
         if (_openingAssignment || _viewModel is not { SelectedSector: { } sector, CanEdit: true } vm ||
-            Window.GetWindow(this) is not { } owner) return;
+            Window.GetWindow(this) is not { } owner) return false;
         _openingAssignment = true;
         try
         {
             if (choose(owner) is { } assignment && ReferenceEquals(sector, vm.SelectedSector))
+            {
                 await vm.AssignAsync(assignment);
+                return true;
+            }
+            return false;
         }
         finally { _openingAssignment = false; }
     }

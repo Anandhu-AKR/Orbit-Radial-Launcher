@@ -1,7 +1,9 @@
+using System.Data;
 using System.Globalization;
 using System.IO;
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.Json;
 using System.Text.RegularExpressions;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -236,6 +238,161 @@ public class ContextActionRegistry
                 int lines = text.Split('\n').Length;
                 notif.ShowInfo($"Words: {words:N0} | Characters: {chars:N0} | Lines: {lines:N0}", "Text Statistics");
                 return Task.FromResult(ActionResult.Ok());
+            }
+        });
+
+        _descriptors.Add(new ContextActionDescriptor
+        {
+            Id = "ctx.text.paste_replace",
+            Name = "Paste & Replace",
+            Description = "Replace selected text with current clipboard content",
+            IconGlyph = "\uE77F",
+            Color = "#0EA5E9",
+            SupportedContext = ContextType.TextSelection,
+            Order = 8,
+            CustomExecution = async (snap, sp) =>
+            {
+                var clip = sp.GetRequiredService<IClipboardService>();
+                var current = await clip.GetTextAsync();
+                if (string.IsNullOrEmpty(current))
+                    return ActionResult.Fail("Clipboard has no text to paste.");
+                return await clip.PasteAsync(current, new WindowTarget(snap.OriginalForegroundWindowHandle, snap.OriginalProcessId, 0));
+            }
+        });
+
+        _descriptors.Add(new ContextActionDescriptor
+        {
+            Id = "ctx.text.wrap_quotes",
+            Name = "Wrap in Quotes",
+            Description = "Wrap selected text in quotes and paste in-place",
+            IconGlyph = "\uE8D2",
+            Color = "#A855F7",
+            SupportedContext = ContextType.TextSelection,
+            Order = 9,
+            CustomExecution = async (snap, sp) =>
+            {
+                var clip = sp.GetRequiredService<IClipboardService>();
+                return await clip.PasteAsync($"\"{snap.SelectedText ?? ""}\"", new WindowTarget(snap.OriginalForegroundWindowHandle, snap.OriginalProcessId, 0));
+            }
+        });
+
+        _descriptors.Add(new ContextActionDescriptor
+        {
+            Id = "ctx.text.uppercase_paste",
+            Name = "UPPER (Paste)",
+            Description = "Convert selected text to uppercase and paste in-place",
+            IconGlyph = "\uE8E8",
+            Color = "#8B5CF6",
+            SupportedContext = ContextType.TextSelection,
+            Order = 10,
+            CustomExecution = async (snap, sp) =>
+            {
+                var clip = sp.GetRequiredService<IClipboardService>();
+                return await clip.PasteAsync((snap.SelectedText ?? "").ToUpperInvariant(), new WindowTarget(snap.OriginalForegroundWindowHandle, snap.OriginalProcessId, 0));
+            }
+        });
+
+        _descriptors.Add(new ContextActionDescriptor
+        {
+            Id = "ctx.text.eval_math",
+            Name = "Calculate Math",
+            Description = "Evaluate selected math expression and copy result",
+            IconGlyph = "\uE8EF",
+            Color = "#22C55E",
+            SupportedContext = ContextType.TextSelection,
+            Order = 11,
+            CanExecute = snap => TryEvaluateMath(snap.SelectedText, out _),
+            CustomExecution = async (snap, sp) =>
+            {
+                if (!TryEvaluateMath(snap.SelectedText, out var result))
+                    return ActionResult.Fail("Could not evaluate expression.");
+                var clip = sp.GetRequiredService<IClipboardService>();
+                await clip.SetTextAsync(result);
+                sp.GetRequiredService<INotificationService>().ShowSuccess($"Result: {result} (copied)", "Calculator");
+                return ActionResult.Ok();
+            }
+        });
+
+        _descriptors.Add(new ContextActionDescriptor
+        {
+            Id = "ctx.text.convert_color",
+            Name = "Hex ↔ RGB",
+            Description = "Convert selected color between Hex and RGB",
+            IconGlyph = "\uE790",
+            Color = "#F43F5E",
+            SupportedContext = ContextType.TextSelection,
+            Order = 12,
+            CanExecute = snap => TryConvertColor(snap.SelectedText, out _),
+            CustomExecution = async (snap, sp) =>
+            {
+                if (!TryConvertColor(snap.SelectedText, out var converted))
+                    return ActionResult.Fail("Could not parse color.");
+                var clip = sp.GetRequiredService<IClipboardService>();
+                await clip.SetTextAsync(converted);
+                sp.GetRequiredService<INotificationService>().ShowSuccess($"Converted: {converted} (copied)", "Color");
+                return ActionResult.Ok();
+            }
+        });
+
+        _descriptors.Add(new ContextActionDescriptor
+        {
+            Id = "ctx.text.convert_time",
+            Name = "Convert Epoch",
+            Description = "Convert selected Unix timestamp to local date and time",
+            IconGlyph = "\uE823",
+            Color = "#06B6D4",
+            SupportedContext = ContextType.TextSelection,
+            Order = 13,
+            CanExecute = snap => TryConvertTimestamp(snap.SelectedText, out _),
+            CustomExecution = async (snap, sp) =>
+            {
+                if (!TryConvertTimestamp(snap.SelectedText, out var formatted))
+                    return ActionResult.Fail("Could not parse timestamp.");
+                var clip = sp.GetRequiredService<IClipboardService>();
+                await clip.SetTextAsync(formatted);
+                sp.GetRequiredService<INotificationService>().ShowSuccess($"{formatted} (copied)", "Timestamp");
+                return ActionResult.Ok();
+            }
+        });
+
+        _descriptors.Add(new ContextActionDescriptor
+        {
+            Id = "ctx.text.format_json",
+            Name = "Prettify JSON",
+            Description = "Format selected JSON with indentation and copy",
+            IconGlyph = "\uE943",
+            Color = "#EAB308",
+            SupportedContext = ContextType.TextSelection,
+            Order = 14,
+            CanExecute = snap => TryFormatJson(snap.SelectedText, out _),
+            CustomExecution = async (snap, sp) =>
+            {
+                if (!TryFormatJson(snap.SelectedText, out var pretty))
+                    return ActionResult.Fail("Selection is not valid JSON.");
+                var clip = sp.GetRequiredService<IClipboardService>();
+                await clip.SetTextAsync(pretty);
+                sp.GetRequiredService<INotificationService>().ShowSuccess("Formatted JSON copied to clipboard");
+                return ActionResult.Ok();
+            }
+        });
+
+        _descriptors.Add(new ContextActionDescriptor
+        {
+            Id = "ctx.text.open_path",
+            Name = "Open Path",
+            Description = "Open selected file or folder path in Explorer",
+            IconGlyph = "\uE838",
+            Color = "#F97316",
+            SupportedContext = ContextType.TextSelection,
+            Order = 15,
+            CanExecute = snap => TryResolveExistingPath(snap.SelectedText, out _, out _),
+            CustomExecution = (snap, sp) =>
+            {
+                if (!TryResolveExistingPath(snap.SelectedText, out var path, out var isDir))
+                    return Task.FromResult(ActionResult.Fail("Path does not exist."));
+                var proc = sp.GetRequiredService<ProcessService>();
+                var ok = isDir ? proc.OpenFolder(path) : proc.OpenFile(path);
+                return Task.FromResult(ok ? ActionResult.Ok() : ActionResult.Fail("Windows could not open the path."));
             }
         });
 
@@ -553,5 +710,170 @@ public class ContextActionRegistry
                 return ActionResult.Ok();
             }
         });
+
+        _descriptors.Add(new ContextActionDescriptor
+        {
+            Id = "ctx.folder.open_explorer",
+            Name = "Open Folder",
+            Description = "Open this folder in File Explorer",
+            IconGlyph = "\uE838",
+            Color = "#F59E0B",
+            SupportedContext = ContextType.Folder,
+            Order = 3,
+            CanExecute = snap => !string.IsNullOrWhiteSpace(snap.SelectedFolderPath) && Directory.Exists(snap.SelectedFolderPath),
+            CustomExecution = (snap, sp) =>
+            {
+                var ok = sp.GetRequiredService<ProcessService>().OpenFolder(snap.SelectedFolderPath!);
+                return Task.FromResult(ok ? ActionResult.Ok() : ActionResult.Fail("Windows could not open this folder."));
+            }
+        });
+
+        _descriptors.Add(new ContextActionDescriptor
+        {
+            Id = "ctx.folder.new_folder",
+            Name = "New Folder",
+            Description = "Create a new subfolder inside this directory",
+            IconGlyph = "\uE8F4",
+            Color = "#8B5CF6",
+            SupportedContext = ContextType.Folder,
+            Order = 4,
+            CanExecute = snap => !string.IsNullOrWhiteSpace(snap.SelectedFolderPath) && Directory.Exists(snap.SelectedFolderPath),
+            CustomExecution = (snap, sp) =>
+            {
+                try
+                {
+                    var root = snap.SelectedFolderPath!;
+                    var candidate = Path.Combine(root, "New Folder");
+                    int n = 2;
+                    while (Directory.Exists(candidate))
+                        candidate = Path.Combine(root, $"New Folder ({n++})");
+                    Directory.CreateDirectory(candidate);
+                    sp.GetRequiredService<INotificationService>().ShowSuccess($"Created {Path.GetFileName(candidate)}");
+                    return Task.FromResult(ActionResult.Ok());
+                }
+                catch (Exception ex) when (ex is UnauthorizedAccessException or IOException)
+                {
+                    return Task.FromResult(ActionResult.Fail("Could not create a folder here."));
+                }
+            }
+        });
+
+        _descriptors.Add(new ContextActionDescriptor
+        {
+            Id = "ctx.folder.list_contents",
+            Name = "Copy Contents",
+            Description = "Copy the list of folders and files inside this directory",
+            IconGlyph = "\uE8FD",
+            Color = "#06B6D4",
+            SupportedContext = ContextType.Folder,
+            Order = 5,
+            CanExecute = snap => !string.IsNullOrWhiteSpace(snap.SelectedFolderPath) && Directory.Exists(snap.SelectedFolderPath),
+            CustomExecution = async (snap, sp) =>
+            {
+                try
+                {
+                    var entries = Directory.EnumerateFileSystemEntries(snap.SelectedFolderPath!)
+                        .Select(Path.GetFileName)
+                        .OrderBy(n => n, StringComparer.OrdinalIgnoreCase);
+                    var text = string.Join(Environment.NewLine, entries);
+                    await sp.GetRequiredService<IClipboardService>().SetTextAsync(text);
+                    sp.GetRequiredService<INotificationService>().ShowSuccess("Copied folder contents to clipboard");
+                    return ActionResult.Ok();
+                }
+                catch (Exception ex) when (ex is UnauthorizedAccessException or IOException)
+                {
+                    return ActionResult.Fail("Could not read folder contents.");
+                }
+            }
+        });
+    }
+
+    private static bool TryEvaluateMath(string? raw, out string result)
+    {
+        result = "";
+        var text = raw?.Trim();
+        if (string.IsNullOrEmpty(text) || text.Length > 120 ||
+            !Regex.IsMatch(text, @"^[\d\.\+\-\*\/\(\)\s]+$") ||
+            !text.Any(c => c is '+' or '-' or '*' or '/'))
+            return false;
+        try
+        {
+            using var dt = new DataTable();
+            var value = dt.Compute(text, "");
+            if (value == null || value == DBNull.Value) return false;
+            result = Convert.ToString(value, CultureInfo.InvariantCulture) ?? "";
+            return !string.IsNullOrEmpty(result);
+        }
+        catch { return false; }
+    }
+
+    private static bool TryConvertColor(string? raw, out string converted)
+    {
+        converted = "";
+        var text = raw?.Trim();
+        if (string.IsNullOrEmpty(text)) return false;
+        var hexMatch = Regex.Match(text, @"^#?([0-9a-fA-F]{6})$");
+        if (hexMatch.Success && text.StartsWith('#'))
+        {
+            var hex = hexMatch.Groups[1].Value;
+            int r = Convert.ToInt32(hex[0..2], 16);
+            int g = Convert.ToInt32(hex[2..4], 16);
+            int b = Convert.ToInt32(hex[4..6], 16);
+            converted = $"rgb({r}, {g}, {b})";
+            return true;
+        }
+        var rgbMatch = Regex.Match(text, @"^rgb\(\s*(\d{1,3})\s*,\s*(\d{1,3})\s*,\s*(\d{1,3})\s*\)$", RegexOptions.IgnoreCase);
+        if (rgbMatch.Success &&
+            int.TryParse(rgbMatch.Groups[1].Value, out int rr) && rr <= 255 &&
+            int.TryParse(rgbMatch.Groups[2].Value, out int gg) && gg <= 255 &&
+            int.TryParse(rgbMatch.Groups[3].Value, out int bb) && bb <= 255)
+        {
+            converted = $"#{rr:X2}{gg:X2}{bb:X2}";
+            return true;
+        }
+        return false;
+    }
+
+    private static bool TryConvertTimestamp(string? raw, out string formatted)
+    {
+        formatted = "";
+        var text = raw?.Trim();
+        if (string.IsNullOrEmpty(text) || !Regex.IsMatch(text, @"^\d{10}(\d{3})?$") || !long.TryParse(text, out var num))
+            return false;
+        try
+        {
+            var dto = text.Length == 13
+                ? DateTimeOffset.FromUnixTimeMilliseconds(num)
+                : DateTimeOffset.FromUnixTimeSeconds(num);
+            formatted = dto.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss zzz", CultureInfo.InvariantCulture);
+            return true;
+        }
+        catch { return false; }
+    }
+
+    private static bool TryFormatJson(string? raw, out string pretty)
+    {
+        pretty = "";
+        var text = raw?.Trim();
+        if (string.IsNullOrEmpty(text) || text.Length > 20000 || (text[0] != '{' && text[0] != '['))
+            return false;
+        try
+        {
+            using var doc = JsonDocument.Parse(text);
+            pretty = JsonSerializer.Serialize(doc.RootElement, new JsonSerializerOptions { WriteIndented = true });
+            return true;
+        }
+        catch { return false; }
+    }
+
+    private static bool TryResolveExistingPath(string? raw, out string path, out bool isDirectory)
+    {
+        path = "";
+        isDirectory = false;
+        var text = raw?.Trim().Trim('"', '\'');
+        if (string.IsNullOrWhiteSpace(text) || text.Length > 260) return false;
+        if (Directory.Exists(text)) { path = text; isDirectory = true; return true; }
+        if (File.Exists(text)) { path = text; isDirectory = false; return true; }
+        return false;
     }
 }

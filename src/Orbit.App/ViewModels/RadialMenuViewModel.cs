@@ -178,7 +178,8 @@ public partial class RadialMenuViewModel(
         var previousName = previousAction?.Name ?? _workflows.FirstOrDefault(item => item.Id == sector.WorkflowId)?.Name ??
             Menus.FirstOrDefault(item => item.Id == sector.SubMenuId)?.Name;
         if (string.IsNullOrWhiteSpace(sector.Label) || sector.Label == "Unassigned" ||
-            sector.Label == $"Action {sector.Index + 1}" || sector.Label == previousName)
+            sector.Label == "Add action" || sector.Label == $"Action {sector.Index + 1}" ||
+            sector.Label == previousName)
         {
             sector.Label = choice.Name[..Math.Min(120, choice.Name.Length)];
             if (previousAction == null || sector.IconGlyph == previousAction.IconGlyph || sector.IconGlyph == "\uE7FC")

@@ -2,48 +2,127 @@
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:views="clr-namespace:Orbit.App.Views"
-    Width="360" Height="448" WindowStyle="None" AllowsTransparency="True"
+    Width="372" Height="486" WindowStyle="None" AllowsTransparency="True"
     Background="Transparent" ShowInTaskbar="False" Topmost="True"
-    WindowStartupLocation="CenterScreen">
-    <Border Margin="10" CornerRadius="28" BorderThickness="1" BorderBrush="#68C6D8E8">
+    WindowStartupLocation="CenterScreen"
+    FontFamily="{StaticResource DefaultFont}">
+    <Border Margin="10" CornerRadius="28" BorderThickness="1">
+        <Border.BorderBrush>
+            <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
+                <GradientStop Color="#8AD6E9F8" Offset="0"/>
+                <GradientStop Color="#2C7FA3BF" Offset="0.6"/>
+                <GradientStop Color="#4CA3C1D9" Offset="1"/>
+            </LinearGradientBrush>
+        </Border.BorderBrush>
         <Border.Background>
             <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
-                <GradientStop Color="#F12B3542" Offset="0"/>
-                <GradientStop Color="#F117202A" Offset="1"/>
+                <GradientStop Color="#F21E2936" Offset="0"/>
+                <GradientStop Color="#F4121821" Offset="0.55"/>
+                <GradientStop Color="#F60D1219" Offset="1"/>
             </LinearGradientBrush>
         </Border.Background>
-        <Border.Effect><DropShadowEffect BlurRadius="18" ShadowDepth="3" Opacity=".4"/></Border.Effect>
-        <StackPanel Margin="25,18">
+        <Border.Effect>
+            <DropShadowEffect BlurRadius="22" ShadowDepth="4" Opacity="0.55"/>
+        </Border.Effect>
+        <StackPanel Margin="24,20,24,18">
+            <!-- Header -->
             <Grid>
-                <TextBlock x:Name="Heading" FontSize="23" FontWeight="Medium" Foreground="#F4F8FD"/>
-                <Button Content="Close" Click="Close_Click" HorizontalAlignment="Right" Style="{StaticResource SubtleButton}"/>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+                <Border x:Name="HeaderBadge" Width="34" Height="34" CornerRadius="10"
+                        Background="#226366F1" BorderBrush="#666366F1" BorderThickness="1"
+                        Margin="0,0,12,0" VerticalAlignment="Center">
+                    <TextBlock x:Name="HeaderIcon" Text="&#xE767;"
+                               FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets"
+                               FontSize="16" Foreground="#A5B4FC"
+                               HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                </Border>
+                <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                    <TextBlock x:Name="Heading" FontSize="20" FontWeight="Medium" Foreground="#F8FAFC"/>
+                    <TextBlock x:Name="SubHeading" Text="Drag dial or scroll to adjust"
+                               FontSize="11.5" Foreground="#94A3B8" Margin="0,1,0,0"/>
+                </StackPanel>
+                <Button Grid.Column="2" Content="&#xE711;" Click="Close_Click"
+                        FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="12"
+                        Width="32" Height="32" Padding="0"
+                        HorizontalAlignment="Right" VerticalAlignment="Center"
+                        ToolTip="Close (Esc)" Style="{StaticResource SubtleButton}"/>
             </Grid>
+
+            <!-- Device Selector -->
             <ComboBox x:Name="Devices" DisplayMemberPath="Name" SelectionChanged="DeviceChanged"
-                      AutomationProperties.Name="Control device" Margin="0,12,0,3"/>
-            <Grid x:Name="Knob" Width="164" Height="164" Background="Transparent"
-                  AutomationProperties.Name="Rotary adjustment" MouseLeftButtonDown="DialDown"
-                  MouseLeftButtonUp="DialUp" MouseMove="DialMove" MouseWheel="DialWheel">
-                <Canvas IsHitTestVisible="False">
-                    <Path x:Name="Track" Fill="#505C6D"/>
-                    <Path x:Name="Arc" Fill="#A1D2E7"/>
+                      AutomationProperties.Name="Control device"
+                      Margin="0,14,0,6"/>
+
+            <!-- Rotary Dial Gauge -->
+            <Grid x:Name="Knob" Width="184" Height="184" Background="Transparent" Margin="0,4,0,4"
+                  Cursor="Hand" AutomationProperties.Name="Rotary adjustment"
+                  MouseLeftButtonDown="DialDown" MouseLeftButtonUp="DialUp"
+                  MouseMove="DialMove" MouseWheel="DialWheel">
+                <Ellipse Width="170" Height="170" IsHitTestVisible="False"
+                         HorizontalAlignment="Center" VerticalAlignment="Center">
+                    <Ellipse.Fill>
+                        <RadialGradientBrush>
+                            <GradientStop Color="#1F6366F1" Offset="0"/>
+                            <GradientStop Color="#086366F1" Offset="0.65"/>
+                            <GradientStop Color="#00000000" Offset="1"/>
+                        </RadialGradientBrush>
+                    </Ellipse.Fill>
+                </Ellipse>
+                <Canvas Width="184" Height="184" IsHitTestVisible="False">
+                    <Path x:Name="Track" Fill="#2A3646"/>
+                    <Path x:Name="Arc">
+                        <Path.Fill>
+                            <LinearGradientBrush x:Name="ArcBrush" StartPoint="0,0" EndPoint="1,1">
+                                <GradientStop Color="#7DD3FC" Offset="0"/>
+                                <GradientStop Color="#6366F1" Offset="1"/>
+                            </LinearGradientBrush>
+                        </Path.Fill>
+                    </Path>
                 </Canvas>
-                <TextBlock x:Name="Reading" Text="—" FontSize="39" FontWeight="Light" Foreground="#F4F8FD"
-                           HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False"
-                           AutomationProperties.AutomationId="Orbit.Level.Value"/>
+                <Border Width="122" Height="122" CornerRadius="61" IsHitTestVisible="False"
+                        BorderBrush="#24FFFFFF" BorderThickness="1">
+                    <Border.Background>
+                        <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
+                            <GradientStop Color="#CC1E293B" Offset="0"/>
+                            <GradientStop Color="#CC0F172A" Offset="1"/>
+                        </LinearGradientBrush>
+                    </Border.Background>
+                    <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center">
+                        <TextBlock x:Name="Reading" Text="—" FontSize="36" FontWeight="Light"
+                                   Foreground="#F8FAFC" HorizontalAlignment="Center"
+                                   AutomationProperties.AutomationId="Orbit.Level.Value"/>
+                        <TextBlock x:Name="ReadingHint" Text="LEVEL" FontSize="10" FontWeight="Medium"
+                                   Foreground="#94A3B8" HorizontalAlignment="Center" Margin="0,-2,0,0"/>
+                    </StackPanel>
+                </Border>
             </Grid>
+
+            <!-- Fine Slider -->
             <Slider x:Name="Slider" Minimum="0" Maximum="100" IsMoveToPointEnabled="True"
-                    AutomationProperties.Name="Level percentage" ValueChanged="LevelChanged"/>
-            <UniformGrid x:Name="Presets" Rows="1" Margin="0,9,0,6">
+                    Margin="4,2,4,4" AutomationProperties.Name="Level percentage"
+                    ValueChanged="LevelChanged"/>
+
+            <!-- Quick Presets -->
+            <UniformGrid x:Name="Presets" Rows="1" Margin="0,8,0,10">
                 <Button Content="25%" Tag="25" Click="Preset_Click" Style="{StaticResource SubtleButton}"/>
-                <Button Content="50%" Tag="50" Click="Preset_Click" Style="{StaticResource SubtleButton}" Margin="5,0,0,0"/>
-                <Button Content="75%" Tag="75" Click="Preset_Click" Style="{StaticResource SubtleButton}" Margin="5,0,0,0"/>
-                <Button Content="100%" Tag="100" Click="Preset_Click" Style="{StaticResource SubtleButton}" Margin="5,0,0,0"/>
+                <Button Content="50%" Tag="50" Click="Preset_Click" Style="{StaticResource SubtleButton}" Margin="6,0,0,0"/>
+                <Button Content="75%" Tag="75" Click="Preset_Click" Style="{StaticResource SubtleButton}" Margin="6,0,0,0"/>
+                <Button Content="100%" Tag="100" Click="Preset_Click" Style="{StaticResource SubtleButton}" Margin="6,0,0,0"/>
             </UniformGrid>
+
+            <!-- Footer Controls -->
             <DockPanel Margin="0,2,0,0">
-                <Button x:Name="Mute" DockPanel.Dock="Left" Content="Mute" Click="Mute_Click" Style="{StaticResource SubtleButton}"/>
-                <Button DockPanel.Dock="Right" Content="Refresh" Click="Refresh_Click" Style="{StaticResource SubtleButton}"/>
+                <Button x:Name="Mute" DockPanel.Dock="Left" Content="Mute" Click="Mute_Click"
+                        Style="{StaticResource SubtleButton}" MinWidth="88"/>
+                <Button DockPanel.Dock="Right" Content="Refresh" Click="Refresh_Click"
+                        Style="{StaticResource SubtleButton}" MinWidth="88"/>
             </DockPanel>
-            <TextBlock x:Name="Status" Foreground="#C2D0DE" Margin="0,8,0,0" TextWrapping="Wrap"
+            <TextBlock x:Name="Status" Foreground="#94A3B8" FontSize="11.5" Margin="0,10,0,0"
+                       TextWrapping="Wrap" HorizontalAlignment="Center" TextAlignment="Center"
                        AutomationProperties.AutomationId="Orbit.Level.Status"/>
         </StackPanel>
     </Border>

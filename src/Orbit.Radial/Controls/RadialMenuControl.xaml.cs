@@ -1,9 +1,9 @@
+using System.Diagnostics;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Automation;
 using System.Windows.Input;
 using System.Windows.Media;
-using System.Windows.Media.Animation;
 using System.Windows.Shapes;
 using Orbit.Core.Models;
 using Orbit.Radial.Rendering;
@@ -39,19 +39,20 @@ public partial class RadialMenuControl : UserControl
     private bool _keyboardSelection;
     private readonly DialRing _innerRing = new();
     private readonly DialRing _outerRing = new();
-
-    private readonly record struct TurnMotion(
-        double Start, double Finish, double Milliseconds, bool Keyboard, bool Continued);
+    private bool _renderingHooked;
+    private long _lastFrameTicks;
+    private TimeSpan _lastRenderingTime = TimeSpan.MinValue;
 
     private sealed class DialRing
     {
         public RotateTransform Rotation { get; } = new(0, Center.X, Center.Y);
         public Transform CounterRotation { get; }
         public WheelNotches Wheel { get; } = new();
-        public int Version { get; set; }
-        public TurnMotion? Motion { get; set; }
-        public bool IsRotating => Motion.HasValue;
-        public (int Direction, bool Keyboard)? PendingTurn { get; set; }
+        public double CurrentAngle { get; set; }
+        public double TargetAngle { get; set; }
+        public double Velocity { get; set; }
+        public bool IsRotating { get; set; }
+        public bool KeyboardInitiated { get; set; }
 
         public DialRing()
         {
@@ -63,6 +64,8 @@ public partial class RadialMenuControl : UserControl
 
     public event EventHandler<RadialSector>? SectorSelected;
     public event EventHandler? CenterHubClicked;
+    public event EventHandler? CenterDragStarted;
+    public event EventHandler? CenterDragCancelled;
     public event EventHandler<RadialSector>? SectorEditRequested;
     public event EventHandler<RadialSector>? EmptySectorClicked;
     public Func<RadialSector, int, bool>? AdjustSector { get; set; }
@@ -70,13 +73,37 @@ public partial class RadialMenuControl : UserControl
     public bool AllowEditing { get; set; } = true;
     public bool WheelRotationEnabled { get; set; }
     public bool AnimateRotation { get; set; } = true;
+    public bool CenterDragMenuEnabled { get; set; }
+    public bool IsLevelDialActive => LevelLayer.Visibility == Visibility.Visible;
     internal bool IsRotating => _innerRing.IsRotating || _outerRing.IsRotating;
+
+    private bool _centerPressActive;
+    private bool _centerDragging;
+    private Point _centerDragStart;
+    private double _levelPercent;
+    private double _levelStep = 5;
+    private Action<double>? _onLevelChanged;
+    private Action? _onLevelExit;
+    private Action? _onLevelMute;
+    private readonly WheelNotches _levelWheel = new();
+    private readonly List<(Path Block, Brush ActiveBrush)> _levelBlocks = new();
+    private static readonly Brush LevelDimBrush = CreateFrozenBrush(Color.FromArgb(145, 38, 51, 68));
+    private static readonly Brush LevelMutedBrush = CreateFrozenBrush(Color.FromRgb(100, 116, 139));
+    private const int LevelBlockCount = 20;
 
     public RadialMenuControl()
     {
         InitializeComponent();
         _typeface = (FontFamily)Resources["DialTypeface"];
-        CenterHub.MouseLeftButtonUp += (_, e) => { e.Handled = true; CenterHubClicked?.Invoke(this, EventArgs.Empty); };
+        CenterHub.MouseLeftButtonDown += OnCenterHubDown;
+        CenterHub.MouseMove += OnCenterHubMove;
+        CenterHub.MouseLeftButtonUp += OnCenterHubUp;
+        LevelLayer.MouseLeftButtonDown += OnLevelLayerDown;
+        LevelLayer.MouseMove += OnLevelLayerMove;
+        LevelLayer.MouseLeftButtonUp += OnLevelLayerUp;
+        LevelLayer.MouseWheel += OnLevelLayerWheel;
+        LevelLayer.MouseRightButtonUp += (_, e) => { if (IsLevelDialActive) { e.Handled = true; _onLevelMute?.Invoke(); } };
+        BuildLevelBlocks();
         AddHandler(Mouse.MouseMoveEvent, new MouseEventHandler(OnMouseMove), handledEventsToo: true);
         MouseEnter += OnMouseMove;
         MouseLeave += OnMouseLeave;
@@ -84,14 +111,217 @@ public partial class RadialMenuControl : UserControl
         PreviewMouseDown += FreezeRotationAtPointer;
         MouseRightButtonUp += (_, e) =>
         {
-            if (!AllowEditing) return;
+            if (!AllowEditing || IsLevelDialActive) return;
             var index = Hit(e.GetPosition(this));
             if (index < 0 || _menu == null || index >= _menu.SectorCount) return;
             e.Handled = true;
             SectorEditRequested?.Invoke(this, (RadialSector)_sectorPaths[index].Tag);
         };
         MouseWheel += OnMouseWheel;
+        Unloaded += (_, _) => DetachRendering();
         ApplyGlass(_glass, "");
+    }
+
+    private static Brush CreateFrozenBrush(Color color)
+    {
+        var brush = new SolidColorBrush(color);
+        brush.Freeze();
+        return brush;
+    }
+
+    private void BuildLevelBlocks()
+    {
+        LevelBlocksCanvas.Children.Clear();
+        _levelBlocks.Clear();
+        const double startAngle = 225.0;
+        const double totalSweep = 270.0;
+        double slotSweep = totalSweep / LevelBlockCount;
+        const double gap = 2.6;
+
+        for (int i = 0; i < LevelBlockCount; i++)
+        {
+            double s = startAngle + i * slotSweep + gap / 2;
+            double e = startAngle + (i + 1) * slotSweep - gap / 2;
+            var geom = RadialGeometry.CreateSectorGeometry(Center, 84, 118, s, e, rounded: true);
+            geom.Freeze();
+            var t = i / (double)(LevelBlockCount - 1);
+            var activeBrush = CreateFrozenBrush(InterpolateLevelColor(t));
+            var path = new Path
+            {
+                Data = geom,
+                Fill = LevelDimBrush
+            };
+            LevelBlocksCanvas.Children.Add(path);
+            _levelBlocks.Add((path, activeBrush));
+        }
+    }
+
+    private static Color InterpolateLevelColor(double t)
+    {
+        // Smooth Green -> Yellow/Amber -> Orange -> Red progression
+        Color c0, c1;
+        double local;
+        if (t < 0.45)
+        {
+            c0 = Color.FromRgb(34, 197, 94);   // #22C55E Green
+            c1 = Color.FromRgb(234, 179, 8);   // #EAB308 Yellow
+            local = t / 0.45;
+        }
+        else if (t < 0.75)
+        {
+            c0 = Color.FromRgb(234, 179, 8);   // #EAB308 Yellow
+            c1 = Color.FromRgb(249, 115, 22);  // #F97316 Orange
+            local = (t - 0.45) / 0.30;
+        }
+        else
+        {
+            c0 = Color.FromRgb(249, 115, 22);  // #F97316 Orange
+            c1 = Color.FromRgb(239, 68, 68);   // #EF4444 Red
+            local = (t - 0.75) / 0.25;
+        }
+        byte Lerp(byte a, byte b) => (byte)Math.Round(a + (b - a) * Math.Clamp(local, 0, 1));
+        return Color.FromRgb(Lerp(c0.R, c1.R), Lerp(c0.G, c1.G), Lerp(c0.B, c1.B));
+    }
+
+    public void ShowLevelDial(string title, string badge, double percent, bool isBrightness, double step,
+        Action<double> onChanged, Action? onExit, Action? onMute = null)
+    {
+        StopRotation();
+        _hoveredIndex = -1;
+        _onLevelChanged = onChanged;
+        _onLevelExit = onExit;
+        _onLevelMute = onMute;
+        _levelStep = Math.Clamp(step, 1, 25);
+        _levelWheel.Reset();
+
+        SectorsCanvas.Visibility = Visibility.Collapsed;
+        LevelLayer.Visibility = Visibility.Visible;
+        DialSurface.Width = DialSurface.Height = 272;
+        DialSurface.Visibility = Visibility.Visible;
+        if (!SystemParameters.HighContrast)
+        {
+            DialShadow.Width = DialShadow.Height = 290;
+            DialShadow.Opacity = Math.Clamp(_glass.Shadow, 0, 65) / 100d;
+        }
+
+        HubLogo.Visibility = Visibility.Collapsed;
+        HubLevelText.Visibility = Visibility.Visible;
+        SetContextInfo(title, badge, "Drag or scroll ring · Click center or Esc to go back");
+        UpdateLevelDialReading(percent);
+    }
+
+    public void UpdateLevelDialReading(double percent, bool muted = false)
+    {
+        _levelPercent = Math.Clamp(percent, 0, 100);
+        HubLevelText.Text = muted ? "Muted" : $"{Math.Round(_levelPercent)}%";
+        HubLevelText.FontSize = muted ? 17 : 25;
+        int litCount = _levelPercent <= 0 ? 0 : (int)Math.Ceiling(_levelPercent / (100.0 / LevelBlockCount));
+        for (int i = 0; i < _levelBlocks.Count; i++)
+        {
+            var (block, activeBrush) = _levelBlocks[i];
+            block.Fill = i < litCount ? (muted ? LevelMutedBrush : activeBrush) : LevelDimBrush;
+        }
+    }
+
+    public void HideLevelDial(bool invokeExit = false)
+    {
+        if (!IsLevelDialActive) return;
+        LevelLayer.Visibility = Visibility.Collapsed;
+        SectorsCanvas.Visibility = Visibility.Visible;
+        HubLevelText.Visibility = Visibility.Collapsed;
+        HubLogo.Visibility = Visibility.Visible;
+        if (LevelLayer.IsMouseCaptured) LevelLayer.ReleaseMouseCapture();
+        if (invokeExit) _onLevelExit?.Invoke();
+    }
+
+    private void OnCenterHubDown(object sender, MouseButtonEventArgs e)
+    {
+        if (IsLevelDialActive)
+        {
+            e.Handled = true;
+            return;
+        }
+        if (!CenterDragMenuEnabled) return;
+        _centerPressActive = true;
+        _centerDragging = false;
+        _centerDragStart = e.GetPosition(this);
+        CenterHub.CaptureMouse();
+    }
+
+    private void OnCenterHubMove(object sender, MouseEventArgs e)
+    {
+        if (!_centerPressActive || !CenterHub.IsMouseCaptured) return;
+        var pos = e.GetPosition(this);
+        if (!_centerDragging && (pos - _centerDragStart).Length >= 10)
+        {
+            _centerDragging = true;
+            CenterDragStarted?.Invoke(this, EventArgs.Empty);
+        }
+        if (_centerDragging)
+            UpdatePointerHighlight(pos);
+    }
+
+    private void OnCenterHubUp(object sender, MouseButtonEventArgs e)
+    {
+        e.Handled = true;
+        if (IsLevelDialActive)
+        {
+            HideLevelDial(invokeExit: true);
+            return;
+        }
+
+        bool wasDragging = _centerDragging;
+        _centerPressActive = false;
+        _centerDragging = false;
+        if (CenterHub.IsMouseCaptured) CenterHub.ReleaseMouseCapture();
+
+        if (wasDragging)
+        {
+            var index = Hit(e.GetPosition(this));
+            if (index >= 0 && _sectorPaths[index].Tag is RadialSector { IsEnabled: true } sector)
+                SectorSelected?.Invoke(this, sector);
+            else
+                CenterDragCancelled?.Invoke(this, EventArgs.Empty);
+            return;
+        }
+
+        CenterHubClicked?.Invoke(this, EventArgs.Empty);
+    }
+
+    private void OnLevelLayerDown(object sender, MouseButtonEventArgs e)
+    {
+        e.Handled = true;
+        LevelLayer.CaptureMouse();
+        ApplyLevelAngle(e.GetPosition(LevelLayer));
+    }
+
+    private void OnLevelLayerMove(object sender, MouseEventArgs e)
+    {
+        if (LevelLayer.IsMouseCaptured && e.LeftButton == MouseButtonState.Pressed)
+            ApplyLevelAngle(e.GetPosition(LevelLayer));
+    }
+
+    private void OnLevelLayerUp(object sender, MouseButtonEventArgs e)
+    {
+        if (LevelLayer.IsMouseCaptured) LevelLayer.ReleaseMouseCapture();
+    }
+
+    private void OnLevelLayerWheel(object sender, MouseWheelEventArgs e)
+    {
+        e.Handled = true;
+        var steps = _levelWheel.Add(e.Delta);
+        if (steps == 0) return;
+        var next = Math.Clamp(Math.Round(_levelPercent + steps * _levelStep), 0, 100);
+        UpdateLevelDialReading(next);
+        _onLevelChanged?.Invoke(next);
+    }
+
+    private void ApplyLevelAngle(Point point)
+    {
+        var angle = (Math.Atan2(point.Y - Center.Y, point.X - Center.X) * 180 / Math.PI + 585) % 360;
+        var next = Math.Round(angle <= 270 ? angle / 2.7 : angle < 315 ? 100 : 0);
+        UpdateLevelDialReading(next);
+        _onLevelChanged?.Invoke(next);
     }
 
     public void ApplyGlass(GlassPreferences preferences, string accent)
@@ -124,17 +354,30 @@ public partial class RadialMenuControl : UserControl
         _accent = light ? _ink :
             string.IsNullOrWhiteSpace(accent) || accent.Equals("#6366F1", StringComparison.OrdinalIgnoreCase)
                 ? new SolidColorBrush(Color.FromRgb(221, 242, 252)) : GetSectorBrush(accent);
-        CenterHub.Background = Material(top, bottom, Math.Min(1, opacity + .04), Math.Min(1, opacity + .12));
+        var hubBg = Material(top, bottom, Math.Min(1, opacity + .04), Math.Min(1, opacity + .12));
         if (SystemParameters.HighContrast)
         {
             _glassFill = _labelBacking = SystemColors.WindowBrush;
             _glassHover = SystemColors.HighlightBrush;
             _ink = _accent = _edge = SystemColors.WindowTextBrush;
-            CenterHub.Background = SystemColors.WindowBrush;
+            hubBg = SystemColors.WindowBrush;
         }
+        FreezeBrush(_glassFill);
+        FreezeBrush(_glassHover);
+        FreezeBrush(_edge);
+        FreezeBrush(_labelBacking);
+        FreezeBrush(_ink);
+        FreezeBrush(_accent);
+        FreezeBrush(hubBg);
+        CenterHub.Background = hubBg;
         CenterHub.BorderBrush = _edge;
         HubText.Foreground = ContextBadge.Foreground = _ink;
         RenderMenu();
+    }
+
+    private static void FreezeBrush(Brush brush)
+    {
+        if (brush.CanFreeze && !brush.IsFrozen) brush.Freeze();
     }
 
     private static Brush Material(Color top, Color bottom, double topOpacity, double bottomOpacity)
@@ -156,6 +399,7 @@ public partial class RadialMenuControl : UserControl
 
     public void SetMenu(RadialMenu? menu, bool contextual = false, IReadOnlyList<RadialSector>? outerSectors = null)
     {
+        HideLevelDial(invokeExit: false);
         _menu = menu;
         _outerSectors = outerSectors ?? [];
         _contextual = contextual;
@@ -229,6 +473,7 @@ public partial class RadialMenuControl : UserControl
             StrokeThickness = 1,
             StrokeLineJoin = PenLineJoin.Round,
             RenderTransform = ring.Rotation,
+            CacheMode = new BitmapCache(),
             Tag = sector
         };
         if ((sector.IsEnabled && (sector.HasAssignment || _contextual || AllowEditing)) || (_contextual && AllowEditing && !sector.HasAssignment))
@@ -241,20 +486,56 @@ public partial class RadialMenuControl : UserControl
         SectorsCanvas.Children.Add(path);
         _sectorPaths.Add(path);
 
+        var tickAngle = startAngle * Math.PI / 180;
+        var tickInner = innerR + 2;
+        var tickOuter = innerR + 7;
+        SectorsCanvas.Children.Add(new Line
+        {
+            X1 = center.X + tickInner * Math.Sin(tickAngle),
+            Y1 = center.Y - tickInner * Math.Cos(tickAngle),
+            X2 = center.X + tickOuter * Math.Sin(tickAngle),
+            Y2 = center.Y - tickOuter * Math.Cos(tickAngle),
+            Stroke = _edge,
+            StrokeThickness = 1.25,
+            Opacity = 0.7,
+            IsHitTestVisible = false,
+            RenderTransform = ring.Rotation
+        });
+        var rimInner = outerR - 7;
+        var rimOuter = outerR - 2;
+        SectorsCanvas.Children.Add(new Line
+        {
+            X1 = center.X + rimInner * Math.Sin(tickAngle),
+            Y1 = center.Y - rimInner * Math.Cos(tickAngle),
+            X2 = center.X + rimOuter * Math.Sin(tickAngle),
+            Y2 = center.Y - rimOuter * Math.Cos(tickAngle),
+            Stroke = _edge,
+            StrokeThickness = 1.25,
+            Opacity = 0.65,
+            IsHitTestVisible = false,
+            RenderTransform = ring.Rotation
+        });
+
         // Icon and label
         var sectorCenter = RadialGeometry.GetSectorCenter(center, innerR, outerR, startAngle, endAngle);
+        bool compactInner = !outer && _outerSectors.Count > 0 && (endAngle - startAngle) <= 75;
+        if (compactInner)
+            labelWidth = Math.Min(labelWidth, 64);
         if (outer)
             labelWidth = Math.Min(labelWidth, Width - innerR - outerR - 6);
         var labelPanel = new StackPanel
         {
             Width = labelWidth,
             HorizontalAlignment = HorizontalAlignment.Center,
-            IsHitTestVisible = false
+            IsHitTestVisible = false,
+            CacheMode = new BitmapCache()
         };
 
         bool assigned = _contextual || sector.HasAssignment;
         labelPanel.Opacity = assigned && sector.IsEnabled || SystemParameters.HighContrast ? 1 : 0.76;
         var iconSize = Math.Clamp(_glass.IconSize, 14, 27);
+        if (compactInner)
+            iconSize = Math.Min(iconSize, 18);
         FrameworkElement iconBlock = ResolveIcon?.Invoke(sector) is { } icon
             ? new Image { Source = icon, Width = iconSize, Height = iconSize, HorizontalAlignment = HorizontalAlignment.Center }
             : new TextBlock
@@ -269,7 +550,7 @@ public partial class RadialMenuControl : UserControl
         var textBlock = new TextBlock
         {
             Text = assigned ? sector.Label : AllowEditing ? "Add action" : "Unassigned",
-            FontSize = labelWidth >= 68 ? 12 : 11,
+            FontSize = compactInner ? 10.5 : labelWidth >= 68 ? 12 : 11,
             FontWeight = FontWeights.SemiBold,
             FontFamily = _typeface,
             Foreground = _ink,
@@ -278,6 +559,7 @@ public partial class RadialMenuControl : UserControl
             TextAlignment = TextAlignment.Center,
             MaxWidth = labelWidth - 9
         };
+        TextOptions.SetTextFormattingMode(textBlock, TextFormattingMode.Ideal);
 
         if (outer)
             AutomationProperties.SetAutomationId(textBlock, $"Orbit.Radial.Pin.{sector.Index}");
@@ -330,14 +612,14 @@ public partial class RadialMenuControl : UserControl
 
     private void OnMouseMove(object sender, MouseEventArgs e)
     {
-        if (IsRotating) return;
+        if (IsLevelDialActive || IsRotating) return;
         _keyboardSelection = false;
         UpdatePointerHighlight(e.GetPosition(this));
     }
 
     private void OnMouseWheel(object sender, MouseWheelEventArgs e)
     {
-        if (!WheelRotationEnabled) return;
+        if (IsLevelDialActive || !WheelRotationEnabled) return;
         e.Handled = RotateWheel(e.GetPosition(this), e.Delta, e.Timestamp,
             Keyboard.Modifiers == System.Windows.Input.ModifierKeys.Shift);
     }
@@ -352,9 +634,10 @@ public partial class RadialMenuControl : UserControl
             _outerRing.Wheel.Reset();
         }
         _lastWheelTimestamp = timestamp;
-        // WPF exposes no wheel device identity. Fractional deltas identify a precision
-        // burst, even if its momentum later arrives as full notches.
-        _precisionScroll |= delta % WheelNotches.DeltaPerNotch != 0;
+        // WPF exposes no wheel device identity. Fractional deltas identify an active
+        // precision scroll; trailing full-notch events in the same burst are momentum.
+        bool isFractional = delta % WheelNotches.DeltaPerNotch != 0;
+        _precisionScroll |= isFractional;
         var adjustmentIndex = adjustVolume ? Hit(point) : -1;
         if (adjustmentIndex >= 0 && AdjustSector?.Invoke((RadialSector)_sectorPaths[adjustmentIndex].Tag, delta) == true)
         {
@@ -372,13 +655,12 @@ public partial class RadialMenuControl : UserControl
                 ? _innerRing : null;
         if (ring == null) return false;
         OtherRing(ring).Wheel.Reset();
-        if (_precisionScroll && ring.PendingTurn is { Keyboard: false }) ring.PendingTurn = null;
-        if (_precisionScroll && _precisionStepTaken) return true;
+        if (_precisionScroll && _precisionStepTaken && !isFractional) return true;
         var steps = ring.Wheel.Add(delta);
         if (steps == 0) return true;
 
         _precisionStepTaken = true;
-        RequestTurn(ring, -Math.Sign(steps), keyboard: false, precision: _precisionScroll);
+        RequestTurn(ring, -Math.Sign(steps), keyboard: false, precision: isFractional);
         return true;
     }
 
@@ -394,26 +676,10 @@ public partial class RadialMenuControl : UserControl
     private void RequestTurn(DialRing ring, int direction, bool keyboard, bool precision = false)
     {
         var sweep = ring == _outerRing ? OuterSectorSweep : 360d / _menu!.SectorCount;
-        if (ring.Motion is { } current)
-        {
-            if (precision) return;
-            if (current.Keyboard != keyboard || Math.Sign(current.Finish - current.Start) != direction)
-            {
-                ring.PendingTurn = (direction, keyboard);
-                return;
-            }
-
-            ring.PendingTurn = null;
-            if (!current.Continued)
-            {
-                if (keyboard) HighlightOnRing(ring, direction);
-                ContinueTurn(ring, current, direction * sweep);
-            }
-            return;
-        }
-
         StopRotation(OtherRing(ring));
+
         _keyboardSelection = keyboard;
+        ring.KeyboardInitiated = keyboard;
         if (keyboard)
         {
             HighlightOnRing(ring, direction);
@@ -424,22 +690,28 @@ public partial class RadialMenuControl : UserControl
             _hoveredIndex = -1;
         }
 
-        var start = ring.Rotation.Angle;
-        var finish = start + direction * sweep;
+        if (!ring.IsRotating)
+        {
+            ring.CurrentAngle = ring.Rotation.Angle;
+            ring.TargetAngle = ring.CurrentAngle;
+            ring.Velocity = 0;
+        }
+
+        var nextTarget = ring.TargetAngle + direction * sweep;
+        var maxLead = (precision ? 1.5 : 3.0) * sweep;
+        ring.TargetAngle = Math.Clamp(nextTarget, ring.CurrentAngle - maxLead, ring.CurrentAngle + maxLead);
+        // Snap target to a valid sector multiple from CurrentAngle's start if clamped on precision
+        if (precision && Math.Abs(nextTarget - ring.CurrentAngle) > maxLead)
+            ring.TargetAngle = Math.Round(ring.TargetAngle / sweep) * sweep;
         if (!AnimateRotation || !SystemParameters.ClientAreaAnimation)
         {
-            SetRotation(ring, finish);
+            SetRotation(ring, ring.TargetAngle);
             if (!keyboard) RefreshPointerHighlight();
             return;
         }
 
-        var milliseconds = Math.Clamp(660 + sweep * 3.2 + _glass.AnimationMs * 0.45, 760, 1100);
-        if (precision) milliseconds += 80;
-        var motion = new TurnMotion(start, finish, milliseconds, keyboard, Continued: false);
-        StartMotion(ring, motion, new DoubleAnimation(start, finish, TimeSpan.FromMilliseconds(milliseconds))
-        {
-            EasingFunction = new SineEase { EasingMode = EasingMode.EaseInOut }
-        });
+        ring.IsRotating = true;
+        EnsureRenderingHooked();
     }
 
     private void HighlightOnRing(DialRing ring, int direction)
@@ -450,39 +722,75 @@ public partial class RadialMenuControl : UserControl
         MoveHighlight(direction, start, count);
     }
 
-    private void ContinueTurn(DialRing ring, TurnMotion current, double step)
+    private void EnsureRenderingHooked()
     {
-        var angle = ring.Rotation.Angle;
-        var distance = current.Finish - current.Start;
-        var fraction = Math.Clamp((angle - current.Start) / distance, 0, 1);
-        // Convert the current sine-eased position into angular speed so a second
-        // turn carries through at the same speed instead of braking at a sector.
-        var speed = Math.Abs(distance) * Math.PI * Math.Sqrt(fraction * (1 - fraction)) / current.Milliseconds;
-        var finish = current.Finish + step;
-        var remaining = Math.Abs(finish - angle);
-        var milliseconds = current.Milliseconds * (0.5 + 0.55 * remaining / Math.Abs(step));
-        var initialSlope = Math.Min(2, speed * milliseconds / remaining);
-        var animation = new DoubleAnimationUsingKeyFrames();
-        animation.KeyFrames.Add(new LinearDoubleKeyFrame(angle, KeyTime.FromTimeSpan(TimeSpan.Zero)));
-        animation.KeyFrames.Add(new SplineDoubleKeyFrame(finish,
-            KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(milliseconds)),
-            new KeySpline(0.3, 0.3 * initialSlope, 0.68, 1)));
-        StartMotion(ring, new TurnMotion(angle, finish, milliseconds, current.Keyboard, Continued: true), animation);
+        if (_renderingHooked) return;
+        _renderingHooked = true;
+        _lastFrameTicks = Stopwatch.GetTimestamp();
+        _lastRenderingTime = TimeSpan.MinValue;
+        CompositionTarget.Rendering += OnCompositionTargetRendering;
     }
 
-    private void StartMotion(DialRing ring, TurnMotion motion, AnimationTimeline animation)
+    private void DetachRendering()
     {
-        ring.Motion = motion;
-        var version = ++ring.Version;
-        animation.Completed += (_, _) =>
+        if (!_renderingHooked) return;
+        _renderingHooked = false;
+        CompositionTarget.Rendering -= OnCompositionTargetRendering;
+    }
+
+    private void OnCompositionTargetRendering(object? sender, EventArgs e)
+    {
+        double rawDt;
+        if (e is RenderingEventArgs args)
         {
-            if (version != ring.Version) return;
-            var pending = ring.PendingTurn;
-            SetRotation(ring, motion.Finish);
-            if (pending is { } next) RequestTurn(ring, next.Direction, next.Keyboard);
-            else if (!motion.Keyboard) RefreshPointerHighlight();
-        };
-        ring.Rotation.BeginAnimation(RotateTransform.AngleProperty, animation, HandoffBehavior.SnapshotAndReplace);
+            if (args.RenderingTime == _lastRenderingTime) return;
+            rawDt = _lastRenderingTime == TimeSpan.MinValue
+                ? 1.0 / 60.0
+                : (args.RenderingTime - _lastRenderingTime).TotalSeconds;
+            _lastRenderingTime = args.RenderingTime;
+        }
+        else
+        {
+            var now = Stopwatch.GetTimestamp();
+            rawDt = (double)(now - _lastFrameTicks) / Stopwatch.Frequency;
+            _lastFrameTicks = now;
+        }
+
+        var dt = Math.Clamp(rawDt, 0.001, 0.05);
+
+        // Critically damped spring: C2-continuous position/velocity with zero overshoot.
+        var omega = Math.Clamp(7.2 * (135.0 / Math.Clamp(_glass.AnimationMs, 80, 260)), 5.5, 11.0);
+        StepRing(_innerRing, dt, omega);
+        StepRing(_outerRing, dt, omega);
+
+        if (!IsRotating) DetachRendering();
+    }
+
+    private void StepRing(DialRing ring, double dt, double omega)
+    {
+        if (!ring.IsRotating) return;
+
+        const double maxAngularVelocity = 165.0;
+        var displacement = ring.CurrentAngle - ring.TargetAngle;
+        var clampedVelocity = Math.Clamp(ring.Velocity, -maxAngularVelocity, maxAngularVelocity);
+        var c = clampedVelocity + omega * displacement;
+        var decay = Math.Exp(-omega * dt);
+        var nextDisplacement = (displacement + c * dt) * decay;
+        var nextVelocity = Math.Clamp((clampedVelocity - c * omega * dt) * decay, -maxAngularVelocity, maxAngularVelocity);
+
+        if (Math.Abs(nextDisplacement) < 0.15 && Math.Abs(nextVelocity) < 1.0)
+        {
+            var settled = ring.TargetAngle;
+            var keyboard = ring.KeyboardInitiated;
+            ring.Wheel.Reset();
+            SetRotation(ring, settled);
+            if (!keyboard) RefreshPointerHighlight();
+            return;
+        }
+
+        ring.CurrentAngle = ring.TargetAngle + nextDisplacement;
+        ring.Velocity = nextVelocity;
+        ring.Rotation.Angle = ring.CurrentAngle;
     }
 
     private void FreezeRotationAtPointer(object sender, MouseButtonEventArgs e)
@@ -508,11 +816,13 @@ public partial class RadialMenuControl : UserControl
 
     private void SetRotation(DialRing ring, double angle)
     {
-        ring.Version++;
-        ring.Motion = null;
-        ring.PendingTurn = null;
-        ring.Rotation.Angle = angle % 360;
-        ring.Rotation.BeginAnimation(RotateTransform.AngleProperty, null);
+        ring.IsRotating = false;
+        ring.Velocity = 0;
+        var normalized = angle % 360;
+        ring.CurrentAngle = normalized;
+        ring.TargetAngle = normalized;
+        ring.Rotation.Angle = normalized;
+        if (!IsRotating) DetachRendering();
     }
 
     private void RefreshPointerHighlight()
@@ -536,6 +846,7 @@ public partial class RadialMenuControl : UserControl
 
     internal int Hit(Point point)
     {
+        if (IsLevelDialActive) return -1;
         var innerCount = Math.Clamp(_menu?.SectorCount ?? 0, 0, _sectorPaths.Count);
         var innerHit = HitRing(point, _innerRing, 0, innerCount);
         return innerHit >= 0 ? innerHit : HitRing(point, _outerRing, innerCount, _sectorPaths.Count - innerCount);
@@ -636,6 +947,7 @@ public partial class RadialMenuControl : UserControl
 
     private void OnMouseLeftButtonUp(object sender, MouseButtonEventArgs e)
     {
+        if (IsLevelDialActive) return;
         var index = Hit(e.GetPosition(this));
         if (index >= 0 && _sectorPaths[index].Tag is RadialSector sector)
         {

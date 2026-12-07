@@ -177,6 +177,8 @@ public partial class App : Application
         services.AddSingleton<WindowActivationService>();
         services.AddSingleton<PresetService>();
         services.AddSingleton<IStartupService, WindowsStartupService>();
+        services.AddSingleton<ClipboardHistoryService>();
+        services.AddSingleton<FocusTimerService>();
 
         // Context Engine
         services.AddSingleton<ForegroundCaptureService>();

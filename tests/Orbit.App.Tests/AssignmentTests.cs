@@ -358,7 +358,41 @@ public sealed class AssignmentTests
         var reloaded = Assert.IsType<RadialMenu>(await menus.GetByIdAsync(menu.Id));
         Assert.Equal(action.Id, Assert.Single(reloaded.Sectors).ActionId);
         Assert.Empty(await new ApplicationHistory(database).ReadDialPinsAsync());
+
+        var rootPath = Path.GetPathRoot(AppContext.BaseDirectory)!;
+        var driveFolder = ActionCatalog.CreateFolderAction(rootPath);
+        Assert.Equal(rootPath, driveFolder.Target);
+        Assert.EndsWith(":", driveFolder.Name, StringComparison.Ordinal);
+
+        var dialChoice = new ActionAssignment(folder.Target, folder.Name, AssignmentKind.Folder,
+            folder.CategoryName, folder.IconGlyph, "Folder dial", "dial");
+        var dialAction = Assert.IsType<OrbitAction>(await catalog.MaterializeAsync(dialChoice));
+        Assert.Equal("dial", dialAction.Arguments);
     });
+
+    [Fact]
+    public void SmartTextContextDetectsMathColorJsonEpochAndSplitsDualRing()
+    {
+        var registry = new Orbit.Actions.Context.ContextActionRegistry(
+            NullLogger<Orbit.Actions.Context.ContextActionRegistry>.Instance);
+        var glass = new GlassPreferences();
+
+        var mathSnap = new ContextSnapshot { PrimaryContextType = ContextType.TextSelection, SelectedText = "12 * 4 + 2" };
+        var mathLayout = Assert.IsType<Orbit.App.Views.ContextDialLayout>(
+            Orbit.App.Views.ContextDialLayout.Create(mathSnap, registry, glass));
+        Assert.Equal(6, mathLayout.Menu.SectorCount);
+        Assert.NotNull(mathLayout.OuterActions);
+        Assert.Contains(mathLayout.Actions.Concat(mathLayout.OuterActions!), a => a?.Id == "ctx.text.eval_math");
+
+        var colorSnap = new ContextSnapshot { PrimaryContextType = ContextType.TextSelection, SelectedText = "#6366F1" };
+        Assert.Contains(registry.GetCompatibleActions(colorSnap), a => a.Id == "ctx.text.convert_color");
+
+        var jsonSnap = new ContextSnapshot { PrimaryContextType = ContextType.TextSelection, SelectedText = "{\"a\":1}" };
+        Assert.Contains(registry.GetCompatibleActions(jsonSnap), a => a.Id == "ctx.text.format_json");
+
+        var epochSnap = new ContextSnapshot { PrimaryContextType = ContextType.TextSelection, SelectedText = "1700000000" };
+        Assert.Contains(registry.GetCompatibleActions(epochSnap), a => a.Id == "ctx.text.convert_time");
+    }
 
     private static Task InDatabase(Func<DatabaseService, Task> test) => RadialLifecycleTests.OnStaAsync(async () =>
     {

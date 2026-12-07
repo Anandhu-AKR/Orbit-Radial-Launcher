@@ -3,7 +3,10 @@ using Orbit.Core.Models;
 
 namespace Orbit.App.Views;
 
-internal sealed record ContextDialLayout(RadialMenu Menu, IReadOnlyList<ContextActionDescriptor?> Actions)
+internal sealed record ContextDialLayout(
+    RadialMenu Menu,
+    IReadOnlyList<ContextActionDescriptor?> Actions,
+    IReadOnlyList<ContextActionDescriptor>? OuterActions = null)
 {
     internal static ContextDialLayout? Create(ContextSnapshot snapshot, ContextActionRegistry registry, GlassPreferences glass)
     {
@@ -12,6 +15,7 @@ internal sealed record ContextDialLayout(RadialMenu Menu, IReadOnlyList<ContextA
 
         var hidden = (glass.HiddenContextActions ?? []).ToHashSet(StringComparer.Ordinal);
         ContextActionDescriptor?[] actions;
+        IReadOnlyList<ContextActionDescriptor>? outerActions = null;
         if (glass.ContextSectorLayouts?.TryGetValue(snapshot.PrimaryContextType, out var saved) == true &&
             saved is { Length: 4 or 6 or 8 or 10 or 12 })
         {
@@ -23,9 +27,18 @@ internal sealed record ContextDialLayout(RadialMenu Menu, IReadOnlyList<ContextA
         {
             var ordered = ContextActionRegistry.OrderActions(available.Values.Where(action => !hidden.Contains(action.Id)),
                 glass.ContextActionOrder ?? []);
-            var count = Math.Clamp((ordered.Count + 1) / 2 * 2, 4, 12);
-            actions = new ContextActionDescriptor?[count];
-            for (var i = 0; i < Math.Min(ordered.Count, count); i++) actions[i] = ordered[i];
+            if (ordered.Count > 6)
+            {
+                actions = new ContextActionDescriptor?[6];
+                for (var i = 0; i < 6; i++) actions[i] = ordered[i];
+                outerActions = ordered.Skip(6).Take(8).ToArray();
+            }
+            else
+            {
+                var count = Math.Clamp((ordered.Count + 1) / 2 * 2, 4, 12);
+                actions = new ContextActionDescriptor?[count];
+                for (var i = 0; i < Math.Min(ordered.Count, count); i++) actions[i] = ordered[i];
+            }
         }
 
         if (glass.LockMenus && actions.All(action => action == null)) return null;
@@ -44,7 +57,7 @@ internal sealed record ContextDialLayout(RadialMenu Menu, IReadOnlyList<ContextA
                 IsEnabled = action != null
             });
         }
-        return new ContextDialLayout(menu, actions);
+        return new ContextDialLayout(menu, actions, outerActions);
     }
 
     internal static bool Assign(ContextSnapshot snapshot, ContextActionRegistry registry, GlassPreferences glass,

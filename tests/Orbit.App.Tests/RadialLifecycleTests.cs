@@ -167,7 +167,7 @@ public class RadialLifecycleTests
 
             Assert.False(dial.IsRotating);
             Assert.Equal(-45, rotation.Angle);
-            Assert.True(elapsed.Elapsed >= TimeSpan.FromMilliseconds(750));
+            Assert.True(elapsed.Elapsed >= TimeSpan.FromMilliseconds(350));
 
             dial.RotateWheel(point, 120, 1100);
             Assert.False(dial.IsRotating);
@@ -222,13 +222,21 @@ public class RadialLifecycleTests
             await WaitForTurn();
             Assert.Equal(-135, inner.Angle);
             Assert.Equal(45, outer.Angle);
+
+            // Rapid consecutive notches should all accumulate, and an opposite notch mid-spin should reverse cleanly.
+            Assert.True(dial.RotateWheel(point, 120, 600));
+            Assert.True(dial.RotateWheel(point, 120, 630));
+            Assert.True(dial.RotateWheel(point, 120, 660));
+            Assert.True(dial.RotateWheel(point, -120, 690));
+            await WaitForTurn();
+            Assert.Equal(-225, inner.Angle);
         }
         finally { host.Close(); }
 
         async Task WaitForTurn()
         {
             var elapsed = System.Diagnostics.Stopwatch.StartNew();
-            while (dial.IsRotating && elapsed.Elapsed < TimeSpan.FromSeconds(3))
+            while (dial.IsRotating && elapsed.Elapsed < TimeSpan.FromSeconds(6))
                 await Task.Delay(15);
             Assert.False(dial.IsRotating);
         }

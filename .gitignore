@@ -2,6 +2,7 @@
 /scratch/
 **/bin/
 **/obj/
+*_wpftmp.csproj
 **/TestResults/
 .vs/
 *.user

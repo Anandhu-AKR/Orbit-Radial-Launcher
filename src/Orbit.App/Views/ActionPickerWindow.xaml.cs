@@ -37,8 +37,13 @@ public partial class ActionPickerWindow : Window
         var dialog = new Microsoft.Win32.OpenFolderDialog { Title = "Choose a folder or drive for this sector" };
         if (dialog.ShowDialog(owner) != true) return null;
         var folder = ActionCatalog.CreateFolderAction(dialog.FolderName);
+        var openAsDial = MessageBox.Show(owner,
+            $"Open \"{folder.Name}\" as an interactive Folder Dial (browse subfolders inside the dial)?\n\nChoose Yes for Folder Dial, or No to open directly in File Explorer.",
+            "Folder Dial Option", MessageBoxButton.YesNo, MessageBoxImage.Question) == MessageBoxResult.Yes;
         return new ActionAssignment(folder.Target, folder.Name, AssignmentKind.Folder,
-            folder.CategoryName, folder.IconGlyph, "Open in File Explorer.");
+            folder.CategoryName, folder.IconGlyph,
+            openAsDial ? "Open as an interactive Folder Dial." : "Open in File Explorer.",
+            openAsDial ? "dial" : "");
     }
 
     private void Folder_Click(object sender, RoutedEventArgs e)

@@ -20,7 +20,8 @@
     <a href="#overview">Overview</a> •
     <a href="#key-capabilities">Capabilities</a> •
     <a href="#shortcuts">Shortcuts</a> •
-    <a href="#quick-start">Quick Start</a> •
+    <a href="#installation">Installation</a> •
+    <a href="#configuration">Configuration</a> •
     <a href="#architecture">Architecture</a> •
     <a href="#documentation">Documentation</a>
   </p>
@@ -76,35 +77,74 @@ Orbit is **local-first** and runs without a cloud account. It complements your a
 
 ---
 
-## Quick Start
+## Installation
 
 ### Prerequisites
 - Windows 11 or Windows 10 (x64)
-- [.NET 10.0 SDK](https://dotnet.microsoft.com/download/dotnet/10.0)
+- [.NET 10.0 SDK](https://dotnet.microsoft.com/download/dotnet/10.0) (required when building from source)
 
-### Run from Source
-Clone the repository and run in sandbox mode (uses an isolated temporary profile):
-
+### 1. Clone the Repository
 ```powershell
 git clone https://github.com/Anandhu-AKR/ORBIT.git
 cd ORBIT
-dotnet run --project .\src\Orbit.App\Orbit.App.csproj -- --sandbox
 ```
 
-### Build & Test Suite
-
-Orbit includes automated tests covering STA overlay coordination, DPAPI security, workflow execution, and typography:
+### 2. Publish a Standalone Executable (Recommended)
+Build a self-contained `Orbit.App.exe` that runs without requiring a separate .NET runtime install on target machines:
 
 ```powershell
+dotnet publish .\src\Orbit.App\Orbit.App.csproj -c Release -r win-x64 --self-contained true -o .\publish\win-x64
+```
+
+Then launch the app from the published folder:
+```powershell
+.\publish\win-x64\Orbit.App.exe
+```
+
+*(Optional)* Add `--tray` to start minimized in the system tray, or `--sandbox` to launch with an isolated temporary profile under `%TEMP%\Orbit-sandboxes`.
+
+### 3. Run or Test Directly from Source
+```powershell
+# Run in sandbox mode without touching your live profile
+dotnet run --project .\src\Orbit.App\Orbit.App.csproj -- --sandbox
+
 # Build solution
 dotnet build .\Orbit.sln -c Release
 
-# Run the automated tests
+# Run the automated test suite
 dotnet test .\Orbit.sln -c Release
-
-# Publish standalone x64 release
-dotnet publish .\src\Orbit.App\Orbit.App.csproj -c Release -r win-x64 --self-contained true -o .\publish\win-x64
 ```
+
+---
+
+## Configuration
+
+### 1. First-Time Setup & Data Location
+- On first launch, Orbit automatically creates and migrates its local SQLite database at `%LOCALAPPDATA%\Orbit\orbit.db`.
+- No cloud account or manual database setup is required.
+- Any **Quick Text** snippets marked as protected are encrypted at rest using **Windows DPAPI** tied to your Windows user account.
+
+### 2. Customizing Radial Menus & Sectors
+1. Open the Orbit dashboard from the system tray (or press <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>Space</kbd> and open **Settings / Dashboard**).
+2. Go to **Radial Menu** and select a menu (or click **Restore Starter Menu** to reset to the default 6-sector layout).
+3. Click any sector in the preview (or right-click a sector in the live radial dial) to assign:
+   - **Applications & Packaged Apps** (Start Menu & installed apps)
+   - **Folders & Drives** (supports live type-to-filter **Folder Dial** browsing)
+   - **Websites & Links** (opens in your default or specified browser)
+   - **Quick Text Snippets**, **Workflows**, **Media / Volume / Brightness** dials, or **Submenus**
+4. Changes auto-save (or click **Save Menu**) and take effect on the next radial invocation.
+
+### 3. Built-in Dials & Center-Hub Controls
+- **Rotate Dial**: Use <kbd>Q</kbd> / <kbd>E</kbd> or the mouse wheel while the dial is open to rotate through sectors.
+- **Volume & Brightness Rings**: Opening **Volume**, **Microphone**, or **Brightness** switches the dial into a 20-block rotary meter with live HUD capsule feedback.
+- **Center-Logo Drag Power Menu**: Click and drag from the center Orbit hub to reveal **Sleep**, **Restart**, **Shut Down**, **Close Tabs** (closes open user windows cleanly), **Sign Out**, and **Lock PC**. Release over an option to execute, or release on the center to cancel.
+
+### 4. Global Shortcuts & App-Specific Rules
+- **Settings**: Rebind the global **Open Radial Dial**, **Quick Text Picker**, and **Window Switcher** shortcuts, configure tray behavior (`Minimize to tray`, `Start minimized`), and tune context-detection timeouts.
+- **Shortcuts**: Create custom global hotkeys bound to any saved action, snippet, or workflow.
+- **Profiles**: Define **Application-Specific Radial Menus** (by process name and optional window title) so Orbit automatically adapts the outer ring or menu to the active foreground app.
+
+For full details, see [docs/INSTALLATION_GUIDE.md](docs/INSTALLATION_GUIDE.md) and [docs/CONFIGURATION_GUIDE.md](docs/CONFIGURATION_GUIDE.md).
 
 ---
 

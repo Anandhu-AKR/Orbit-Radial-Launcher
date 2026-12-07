@@ -14,6 +14,7 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.DependencyInjection;
 using Orbit.Actions.ActionRegistry;
 using Orbit.Actions.Context;
+using Orbit.App.ViewModels;
 using Orbit.Core.Interfaces;
 using Orbit.Core.Models;
 using Orbit.Windows.Windows;
@@ -43,10 +44,16 @@ public partial class RadialMenuWindow : OverlayWindow
     private bool _animate;
     private bool _fading;
     private LevelWindow? _levelWindow;
-    private ActionType? _levelType;
     private ContextMenu? _editorMenu;
     private readonly Dictionary<string, OrbitAction> _pinActions = new();
     private readonly List<RadialSector> _outerSectors = new();
+    private readonly Stack<(string Path, int Page)> _folderHistory = new();
+    private (string Path, int Page)? _currentFolderDial;
+    private string _folderFilter = string.Empty;
+    private bool _folderFilterActive;
+    private readonly Stack<(string? CategoryId, string? CategoryName)> _quickTextHistory = new();
+    private (string? CategoryId, string? CategoryName)? _currentQuickTextDial;
+    private readonly Dictionary<string, Func<Task>> _inlineDialActions = new();
 
     public RadialMenuWindow(IServiceProvider serviceProvider)
     {
@@ -55,6 +62,9 @@ public partial class RadialMenuWindow : OverlayWindow
 
         RadialControl.SectorSelected += OnSectorSelected;
         RadialControl.CenterHubClicked += OnCenterHubClicked;
+        RadialControl.CenterDragStarted += OnCenterDragStarted;
+        RadialControl.CenterDragCancelled += OnCenterDragCancelled;
+        RadialControl.CenterDragMenuEnabled = true;
         RadialControl.SectorEditRequested += OnSectorEditRequested;
         RadialControl.EmptySectorClicked += OnEmptySectorClicked;
         RadialControl.WheelRotationEnabled = true;
@@ -74,6 +84,7 @@ public partial class RadialMenuWindow : OverlayWindow
         };
 
         KeyDown += OnKeyDown;
+        TextInput += OnTextInput;
 
     }
 
@@ -83,7 +94,7 @@ public partial class RadialMenuWindow : OverlayWindow
         RadialControl.AllowEditing = !_glass.LockMenus;
         RadialControl.ApplyGlass(_glass, settings.AccentColor);
         _animate = settings.AnimationsEnabled && SystemParameters.ClientAreaAnimation;
-        RadialControl.AnimateRotation = _animate;
+        RadialControl.AnimateRotation = SystemParameters.ClientAreaAnimation;
         if (_animate)
         {
             RadialControl.Opacity = 0;
@@ -149,6 +160,23 @@ public partial class RadialMenuWindow : OverlayWindow
         }
 
         var menu = new ContextMenu();
+        if (sector.ActionId is { } actionId && _actions.TryGetValue(actionId, out var existingAction) &&
+            existingAction.Type == ActionType.OpenFolder)
+        {
+            var dialToggle = new MenuItem
+            {
+                Header = "Open as folder dial",
+                IsCheckable = true,
+                IsChecked = string.Equals(existingAction.Arguments, "dial", StringComparison.OrdinalIgnoreCase)
+            };
+            dialToggle.Click += async (_, _) =>
+            {
+                existingAction.Arguments = dialToggle.IsChecked ? "dial" : "";
+                await _serviceProvider.GetRequiredService<IRepository<OrbitAction>>().UpdateAsync(existingAction);
+            };
+            menu.Items.Add(dialToggle);
+            menu.Items.Add(new Separator());
+        }
         Add(sector.HasAssignment ? "Replace action…" : "Assign action…", SectorEditMode.ChooseAction);
         Add("Assign website link…", SectorEditMode.ChooseWebsite);
         Add("Assign folder or drive…", SectorEditMode.ChooseFolder);
@@ -266,20 +294,38 @@ public partial class RadialMenuWindow : OverlayWindow
         await app.EditSectorAsync(menu.Id, sector.Id, mode);
     }
 
-    private void OnCenterHubClicked(object? sender, EventArgs e)
+    private async void OnCenterHubClicked(object? sender, EventArgs e)
     {
         if (!CanInteract || _selecting) return;
+        if (await NavigateBackAsync()) return;
+        if (!SwitchDial()) CloseWithFade();
+    }
+
+    private async Task<bool> NavigateBackAsync()
+    {
+        if (_folderHistory.Count > 0)
+        {
+            var prevFolder = _folderHistory.Pop();
+            LoadFolderDial(prevFolder.Path, prevFolder.Page, pushHistory: false);
+            return true;
+        }
+        if (_quickTextHistory.Count > 0)
+        {
+            var prevQuick = _quickTextHistory.Pop();
+            await LoadQuickTextDialAsync(prevQuick.CategoryId, prevQuick.CategoryName, pushHistory: false);
+            return true;
+        }
         if (_menuHistory.Count > 0)
         {
+            _currentFolderDial = null;
+            _currentQuickTextDial = null;
             var prev = _menuHistory.Pop();
             LoadMenu(prev);
             if (_menuHistory.Count > 0)
-            {
                 RadialControl.SetContextInfo(prev.Name, "BACK");
-            }
-            return;
+            return true;
         }
-        if (!SwitchDial()) CloseWithFade();
+        return false;
     }
 
     private bool SwitchDial()
@@ -304,17 +350,468 @@ public partial class RadialMenuWindow : OverlayWindow
         _menu = menu;
         _contextSnapshot = null;
         _contextActions.Clear();
+        _inlineDialActions.Clear();
+        _currentFolderDial = null;
+        _currentQuickTextDial = null;
+        _folderFilter = string.Empty;
+        _folderFilterActive = false;
         bool applications = IsApplicationsMenu(menu);
+        bool media = !applications && IsMediaMenu(menu);
+        bool windows = !applications && !media && IsWindowsMenu(menu);
+        bool tools = !applications && !media && !windows && IsToolsMenu(menu);
+        bool mainDial = !menu.IsSubMenu && !applications && !media && !windows && !tools;
+        if (media) LoadMediaOuterSectors();
+        else if (windows) LoadWindowsOuterSectors();
+        else if (tools) LoadToolsOuterSectors();
+        else if (mainDial) LoadAppContextOuterSectors();
+        else if (!applications) _outerSectors.Clear();
         bool canReturnToContext = ReferenceEquals(menu, _regularRoot) && _contextDial is { } context &&
             !context.Snapshot.IsExpired;
-        RadialControl.SetContextInfo("Orbit", canReturnToContext ? "CONTEXT MENU" : "",
+        var timer = _serviceProvider?.GetService<FocusTimerService>();
+        var badge = canReturnToContext ? "CONTEXT MENU" :
+            timer is { HasActiveTimer: true } ? $"FOCUS {timer.FormattedRemaining}" : "";
+        RadialControl.SetContextInfo("Orbit", badge,
             canReturnToContext ? "Open the contextual menu (Tab)" : null);
-        RadialControl.SetMenu(menu, outerSectors: applications ? _outerSectors : null);
+        RadialControl.SetMenu(menu, outerSectors: _outerSectors.Count > 0 ? _outerSectors : null);
     }
 
     private bool IsApplicationsMenu(RadialMenu menu) => menu.IsSubMenu && menu.Sectors.Any(sector =>
         sector.ActionId != null && _actions.TryGetValue(sector.ActionId, out var action) &&
         action.Type == ActionType.OpenApplications);
+
+    private bool IsMediaMenu(RadialMenu menu) => menu.IsSubMenu && menu.Sectors.Any(sector =>
+        sector.ActionId != null && _actions.TryGetValue(sector.ActionId, out var action) &&
+        action.Type is ActionType.OpenVolume or ActionType.OpenMicrophone or ActionType.VolumeMute);
+
+    private void LoadMediaOuterSectors()
+    {
+        _outerSectors.Clear();
+        AddMedia("Play / Pause", "\uE768", () => SendMediaKey(0xB3, "Play / Pause"));
+        AddMedia("Previous", "\uE892", () => SendMediaKey(0xB1, "Previous Track"));
+        AddMedia("Next", "\uE893", () => SendMediaKey(0xB0, "Next Track"));
+        AddMedia("Stop", "\uE71A", () => SendMediaKey(0xB2, "Stopped"));
+        AddMedia("Mic Mute", "\uE720", ToggleMicMuteAsync);
+        AddMedia("Vol Mixer", "\uE9E9", () => ExecuteAfterDismissalAsync(_ =>
+        {
+            using var proc = _serviceProvider.GetRequiredService<ProcessService>().LaunchApplication(
+                System.IO.Path.Combine(Environment.SystemDirectory, "sndvol.exe"));
+            if (proc == null) _serviceProvider.GetRequiredService<ProcessService>().OpenUrl("ms-settings:sound");
+            return Task.CompletedTask;
+        }));
+        AddMedia("Bluetooth", "\uE702", () => OpenSettingsUriAsync("ms-settings:bluetooth"));
+        AddMedia("Brightness", "\uE706", () => { ShowLevel(ActionType.OpenBrightness); return Task.CompletedTask; });
+
+        void AddMedia(string label, string glyph, Func<Task> handler)
+        {
+            var id = $"media-outer-{_outerSectors.Count}";
+            _inlineDialActions[id] = handler;
+            _outerSectors.Add(new RadialSector
+            {
+                Index = _outerSectors.Count,
+                Label = label,
+                ActionId = id,
+                IconGlyph = glyph,
+                IsEnabled = true
+            });
+        }
+    }
+
+    private async Task ToggleMicMuteAsync()
+    {
+        if (_serviceProvider.GetService<MicrophoneLevel>() is not { } mic) return;
+        try
+        {
+            await mic.ToggleMuteAsync("", SessionToken);
+            var reading = await mic.ReadAsync("", SessionToken);
+            var label = reading.Muted == true ? $"Mic Muted ({reading.Percent:0}%)" : $"Mic {reading.Percent:0}%";
+            RadialControl.SetContextInfo(label, "AUDIO", "Press Mic Mute to toggle");
+            _serviceProvider.GetService<INotificationService>()?.ShowInfo(label, "Microphone");
+        }
+        catch (COMException)
+        {
+            if (CanInteract) Report(ActionResult.Fail("The default microphone is unavailable."));
+        }
+    }
+
+    private Task OpenSettingsUriAsync(string uri) => ExecuteAfterDismissalAsync(_ =>
+    {
+        _serviceProvider.GetRequiredService<ProcessService>().OpenUrl(uri);
+        return Task.CompletedTask;
+    });
+
+    private Task SendMediaKey(ushort vk, string label = "Media")
+    {
+        var platform = _serviceProvider.GetRequiredService<IWindowPlatform>();
+        var down = new NativeMethods.INPUT
+        {
+            type = NativeMethods.INPUT_KEYBOARD,
+            u = new NativeMethods.InputUnion { ki = new NativeMethods.KEYBDINPUT { wVk = vk } }
+        };
+        var up = new NativeMethods.INPUT
+        {
+            type = NativeMethods.INPUT_KEYBOARD,
+            u = new NativeMethods.InputUnion { ki = new NativeMethods.KEYBDINPUT { wVk = vk, dwFlags = NativeMethods.KEYEVENTF_KEYUP } }
+        };
+        platform.SendInput([down, up]);
+        _serviceProvider?.GetService<INotificationService>()?.ShowInfo(label, "Media");
+        return Task.CompletedTask;
+    }
+
+    private async Task ExecuteVolumeAndReadoutAsync(OrbitAction action)
+    {
+        var result = await _serviceProvider.GetRequiredService<ActionExecutorRegistry>()
+            .ExecuteAsync(action, Session?.InputTarget ?? default, SessionToken);
+        Report(result);
+        if (!result.Success || !CanInteract) return;
+        if (_serviceProvider.GetService<AudioLevel>() is not { } audio) return;
+        try
+        {
+            var reading = await audio.ReadAsync("", SessionToken);
+            var label = reading.Muted == true ? $"Muted ({reading.Percent:0}%)" : $"Volume {reading.Percent:0}%";
+            RadialControl.SetContextInfo(label, "AUDIO", "Press + / - to adjust volume");
+            _serviceProvider.GetService<INotificationService>()?.ShowInfo(label, "Volume");
+        }
+        catch (COMException)
+        {
+        }
+    }
+
+    private async Task LoadQuickTextDialAsync(string? categoryId = null, string? categoryName = null, bool pushHistory = false)
+    {
+        var snippetRepo = _serviceProvider.GetRequiredService<ISnippetRepository>();
+        var categoryRepo = _serviceProvider.GetRequiredService<ISnippetCategoryRepository>();
+        var allSnippets = (await snippetRepo.GetAllAsync()).ToList();
+        var categories = (await categoryRepo.GetOrderedAsync()).ToList();
+        if (!CanInteract || SessionToken.IsCancellationRequested) return;
+
+        if (pushHistory)
+        {
+            if (_currentQuickTextDial is { } currentQuick)
+                _quickTextHistory.Push(currentQuick);
+            else if (_menu != null)
+                _menuHistory.Push(_menu);
+        }
+
+        ResetVolumeWheel();
+        _contextSnapshot = null;
+        _contextActions.Clear();
+        _inlineDialActions.Clear();
+        _outerSectors.Clear();
+        _currentFolderDial = null;
+        _currentQuickTextDial = (categoryId, categoryName);
+
+        var title = categoryId == null ? "Quick Text" : (categoryName ?? "Snippets");
+        var dialMenu = new RadialMenu { Name = title, SectorCount = 6 };
+        _menu = dialMenu;
+
+        if (categoryId == null)
+        {
+            var featured = allSnippets
+                .OrderByDescending(s => s.IsPinned)
+                .ThenByDescending(s => s.IsFavorite)
+                .ThenByDescending(s => s.UsageCount)
+                .Take(4)
+                .ToList();
+            foreach (var snippet in featured)
+                AddSnippetSector(dialMenu.Sectors, snippet, inner: true);
+            while (dialMenu.Sectors.Count < 4)
+                AddInner("Search Picker", "\uE721", OpenPickerAsync);
+            AddInner("Search Picker", "\uE721", OpenPickerAsync);
+            AddInner("Back", "\uE72B", async () =>
+            {
+                if (!await NavigateBackAsync()) CloseWithFade();
+            });
+
+            foreach (var cat in categories.Take(8))
+            {
+                var capturedCat = cat;
+                var id = $"qt-cat-{_outerSectors.Count}";
+                _inlineDialActions[id] = () => LoadQuickTextDialAsync(capturedCat.Id, capturedCat.Name, pushHistory: true);
+                _outerSectors.Add(new RadialSector
+                {
+                    Index = _outerSectors.Count,
+                    Label = cat.Name,
+                    ActionId = id,
+                    IconGlyph = cat.IconGlyph,
+                    IsEnabled = true
+                });
+            }
+        }
+        else
+        {
+            var inCategory = allSnippets
+                .Where(s => string.Equals(s.CategoryId, categoryId, StringComparison.Ordinal))
+                .OrderByDescending(s => s.IsPinned)
+                .ThenByDescending(s => s.UsageCount)
+                .ToList();
+
+            foreach (var snippet in inCategory.Take(4))
+                AddSnippetSector(dialMenu.Sectors, snippet, inner: true);
+            while (dialMenu.Sectors.Count < 4)
+                AddInner("No more", "\uE8C8", () => Task.CompletedTask, enabled: false);
+            AddInner("Search Picker", "\uE721", OpenPickerAsync);
+            AddInner("Back", "\uE72B", async () =>
+            {
+                if (!await NavigateBackAsync()) CloseWithFade();
+            });
+
+            foreach (var snippet in inCategory.Skip(4).Take(8))
+                AddSnippetSector(_outerSectors, snippet, inner: false);
+        }
+
+        RadialControl.SetContextInfo(title, categoryId == null ? "QUICK TEXT" : "CATEGORY",
+            categoryId == null
+                ? "Click a snippet to insert · Click outer category for sub-dial"
+                : "Click a snippet to insert · Click center or Backspace to go back");
+        RadialControl.SetMenu(dialMenu, outerSectors: _outerSectors.Count > 0 ? _outerSectors : null);
+
+        Task OpenPickerAsync()
+        {
+            if (Session == null || !_serviceProvider.GetRequiredService<OverlayLauncher>()
+                .TryQueueOverlay(ActionType.OpenQuickTextPicker, Session))
+                Report(ActionResult.Fail("Orbit could not open Quick Text picker."));
+            else
+                Dismiss();
+            return Task.CompletedTask;
+        }
+
+        void AddInner(string label, string glyph, Func<Task> handler, bool enabled = true)
+        {
+            var id = $"qt-inner-{dialMenu.Sectors.Count}";
+            _inlineDialActions[id] = handler;
+            dialMenu.Sectors.Add(new RadialSector
+            {
+                MenuId = dialMenu.Id,
+                Index = dialMenu.Sectors.Count,
+                Label = label,
+                ActionId = id,
+                IconGlyph = glyph,
+                IsEnabled = enabled
+            });
+        }
+
+        void AddSnippetSector(ICollection<RadialSector> target, Snippet snippet, bool inner)
+        {
+            var captured = snippet;
+            var id = $"qt-snip-{(inner ? "i" : "o")}-{target.Count}";
+            _inlineDialActions[id] = async () =>
+            {
+                await ExecuteAfterDismissalAsync(async ct =>
+                {
+                    var svc = _serviceProvider.GetRequiredService<SnippetInsertionService>();
+                    var paste = captured.InsertionMode == InsertionMode.PasteToApplication;
+                    Report(await svc.UseAsync(captured, paste, Session?.InputTarget ?? default, ct));
+                });
+            };
+            target.Add(new RadialSector
+            {
+                MenuId = dialMenu.Id,
+                Index = target.Count,
+                Label = snippet.Title,
+                ActionId = id,
+                IconGlyph = snippet.IconGlyph,
+                IsEnabled = true
+            });
+        }
+    }
+
+    private void LoadFolderDial(string folderPath, int page = 0, bool pushHistory = false, string? filter = null)
+    {
+        if (!System.IO.Directory.Exists(folderPath))
+        {
+            Report(ActionResult.Fail("The selected folder or drive is no longer available."));
+            return;
+        }
+        if (pushHistory)
+        {
+            if (_currentFolderDial is { } currentFolder)
+                _folderHistory.Push(currentFolder);
+            else if (_menu != null)
+                _menuHistory.Push(_menu);
+            _folderFilter = string.Empty;
+            _folderFilterActive = false;
+        }
+
+        var activeFilter = filter ?? _folderFilter;
+        ResetVolumeWheel();
+        _contextSnapshot = null;
+        _contextActions.Clear();
+        _inlineDialActions.Clear();
+        _outerSectors.Clear();
+        _currentFolderDial = (folderPath, page);
+
+        var full = System.IO.Path.GetFullPath(folderPath);
+        var root = System.IO.Path.GetPathRoot(full);
+        bool isRoot = string.Equals(full, root, StringComparison.OrdinalIgnoreCase);
+        var displayName = isRoot
+            ? $"Drive {full[..1].ToUpperInvariant()}"
+            : System.IO.Path.GetFileName(System.IO.Path.TrimEndingDirectorySeparator(full));
+
+        var dialMenu = new RadialMenu { Name = displayName, SectorCount = 8 };
+        _menu = dialMenu;
+
+        AddInner(isRoot ? "Open Drive" : "Open Folder", "\uE838", async () =>
+        {
+            await ExecuteAfterDismissalAsync(_ =>
+            {
+                var ok = _serviceProvider.GetRequiredService<ProcessService>().OpenFolder(full);
+                if (!ok) Report(ActionResult.Fail("Windows could not open this folder."));
+                return Task.CompletedTask;
+            });
+        });
+        AddInner("Terminal", "\uE756", async () =>
+        {
+            await ExecuteAfterDismissalAsync(async ct =>
+            {
+                var result = await _serviceProvider.GetRequiredService<ActionExecutorRegistry>()
+                    .ExecuteAsync(new OrbitAction { Type = ActionType.LaunchTerminal, Target = full, Name = "Terminal" },
+                        Session?.InputTarget ?? default, ct);
+                Report(result);
+            });
+        });
+        AddInner("Copy Path", "\uE8C8", async () =>
+        {
+            await _serviceProvider.GetRequiredService<IClipboardService>().SetTextAsync(full, SessionToken);
+            _serviceProvider.GetRequiredService<INotificationService>().ShowSuccess($"Copied {full}");
+        });
+        var parent = System.IO.Directory.GetParent(full);
+        AddInner("Up Level", "\uE74A", () =>
+        {
+            if (parent != null) LoadFolderDial(parent.FullName, 0, pushHistory: true);
+            else _serviceProvider.GetRequiredService<INotificationService>().ShowInfo("Already at drive root.", displayName);
+            return Task.CompletedTask;
+        }, enabled: parent != null);
+        AddInner("New Folder", "\uE8F4", () =>
+        {
+            try
+            {
+                var baseName = "New Folder";
+                var candidate = System.IO.Path.Combine(full, baseName);
+                int n = 2;
+                while (System.IO.Directory.Exists(candidate))
+                    candidate = System.IO.Path.Combine(full, $"{baseName} ({n++})");
+                System.IO.Directory.CreateDirectory(candidate);
+                LoadFolderDial(full, page, pushHistory: false);
+                _serviceProvider.GetRequiredService<INotificationService>().ShowSuccess($"Created {System.IO.Path.GetFileName(candidate)}");
+            }
+            catch (Exception ex) when (ex is UnauthorizedAccessException or System.IO.IOException)
+            {
+                Report(ActionResult.Fail("Could not create a folder here."));
+            }
+            return Task.CompletedTask;
+        });
+        AddInner("Open in Code", "\uE943", async () =>
+        {
+            await ExecuteAfterDismissalAsync(async ct =>
+            {
+                var result = await _serviceProvider.GetRequiredService<ActionExecutorRegistry>()
+                    .ExecuteAsync(new OrbitAction
+                    {
+                        Type = ActionType.LaunchWithArguments,
+                        Name = "VS Code",
+                        Target = "code",
+                        Arguments = $"\"{full}\""
+                    }, Session?.InputTarget ?? default, ct);
+                Report(result);
+            });
+        });
+        AddInner("Pin Folder", "\uE718", async () =>
+        {
+            var action = ActionCatalog.CreateFolderAction(full);
+            await _serviceProvider.GetRequiredService<ApplicationHistory>().RecordLaunchAsync(action);
+            _serviceProvider.GetRequiredService<INotificationService>().ShowSuccess($"Pinned {displayName} to Applications ring");
+        });
+        AddInner("Back", "\uE72B", async () =>
+        {
+            if (!await NavigateBackAsync()) CloseWithFade();
+        });
+
+        try
+        {
+            var query = System.IO.Directory.EnumerateDirectories(full)
+                .Where(d => (new System.IO.DirectoryInfo(d).Attributes & (System.IO.FileAttributes.Hidden | System.IO.FileAttributes.System)) == 0);
+            List<string> dirs;
+            if (!string.IsNullOrWhiteSpace(activeFilter))
+            {
+                dirs = query
+                    .Where(d => System.IO.Path.GetFileName(d).Contains(activeFilter, StringComparison.OrdinalIgnoreCase))
+                    .OrderByDescending(d => System.IO.Path.GetFileName(d).StartsWith(activeFilter, StringComparison.OrdinalIgnoreCase))
+                    .ThenBy(d => d, StringComparer.OrdinalIgnoreCase)
+                    .ToList();
+            }
+            else
+            {
+                dirs = query.OrderBy(d => d, StringComparer.OrdinalIgnoreCase).ToList();
+            }
+            const int maxPerPage = 7;
+            int start = page * maxPerPage;
+            var slice = dirs.Skip(start).Take(dirs.Count > start + 8 ? maxPerPage : 8).ToList();
+            foreach (var dir in slice)
+            {
+                var dirName = System.IO.Path.GetFileName(dir);
+                var captured = dir;
+                var id = $"folder-sub-{_outerSectors.Count}";
+                _inlineDialActions[id] = () =>
+                {
+                    LoadFolderDial(captured, 0, pushHistory: true);
+                    return Task.CompletedTask;
+                };
+                _outerSectors.Add(new RadialSector
+                {
+                    Index = _outerSectors.Count,
+                    Label = string.IsNullOrEmpty(dirName) ? dir : dirName,
+                    ActionId = id,
+                    IconGlyph = "\uE8B7",
+                    IsEnabled = true
+                });
+            }
+            if (dirs.Count > start + slice.Count)
+            {
+                var nextId = $"folder-more-{page + 1}";
+                _inlineDialActions[nextId] = () =>
+                {
+                    LoadFolderDial(full, page + 1, pushHistory: false);
+                    return Task.CompletedTask;
+                };
+                _outerSectors.Add(new RadialSector
+                {
+                    Index = _outerSectors.Count,
+                    Label = "More…",
+                    ActionId = nextId,
+                    IconGlyph = "\uE712",
+                    IsEnabled = true
+                });
+            }
+        }
+        catch (Exception ex) when (ex is UnauthorizedAccessException or System.IO.IOException)
+        {
+            // Keep inner folder actions usable even if directory enumeration is restricted.
+        }
+
+        var badge = _folderFilterActive || !string.IsNullOrEmpty(activeFilter)
+            ? $"FILTER: {(string.IsNullOrEmpty(activeFilter) ? "_" : activeFilter.ToUpperInvariant())}"
+            : "FOLDER DIAL";
+        var hubHint = _folderFilterActive || !string.IsNullOrEmpty(activeFilter)
+            ? "Type to filter folders · Backspace to edit · Esc to clear filter"
+            : "Click a subfolder or type a letter to filter · Center or Backspace to go back";
+        RadialControl.SetContextInfo(displayName, badge, hubHint);
+        RadialControl.SetMenu(dialMenu, outerSectors: _outerSectors.Count > 0 ? _outerSectors : null);
+
+        void AddInner(string label, string glyph, Func<Task> handler, bool enabled = true)
+        {
+            var id = $"folder-inner-{dialMenu.Sectors.Count}";
+            _inlineDialActions[id] = handler;
+            dialMenu.Sectors.Add(new RadialSector
+            {
+                MenuId = dialMenu.Id,
+                Index = dialMenu.Sectors.Count,
+                Label = label,
+                ActionId = id,
+                IconGlyph = glyph,
+                IsEnabled = enabled
+            });
+        }
+    }
 
     private async Task LoadPinsAsync()
     {
@@ -340,18 +837,44 @@ public partial class RadialMenuWindow : OverlayWindow
     }
 
     public void LoadContextMenu(RadialMenu menu, ContextSnapshot snapshot, IReadOnlyList<ContextActionDescriptor?> actions,
-        RadialMenu? regularMenu = null)
+        RadialMenu? regularMenu = null, IReadOnlyList<ContextActionDescriptor>? outerActions = null)
     {
         ResetVolumeWheel();
         _menu = menu;
         _contextSnapshot = snapshot;
         _regularRoot = regularMenu;
+        var contextMenu = menu;
         _contextDial = (menu, snapshot, actions);
         _contextActions.Clear();
+        _inlineDialActions.Clear();
+        _currentFolderDial = null;
+        _currentQuickTextDial = null;
+        _folderFilter = string.Empty;
+        _folderFilterActive = false;
+        _outerSectors.Clear();
 
         for (int i = 0; i < actions.Count && i < menu.Sectors.Count; i++)
         {
             if (actions[i] is { } action) _contextActions[menu.Sectors[i].Id] = action;
+        }
+        if (outerActions != null)
+        {
+            for (int i = 0; i < outerActions.Count; i++)
+            {
+                var action = outerActions[i];
+                var sector = new RadialSector
+                {
+                    MenuId = menu.Id,
+                    Index = i,
+                    ActionId = action.Id,
+                    Label = action.Name,
+                    IconGlyph = action.IconGlyph,
+                    Color = action.Color,
+                    IsEnabled = true
+                };
+                _contextActions[sector.Id] = action;
+                _outerSectors.Add(sector);
+            }
         }
 
         var title = snapshot.PrimaryContextType switch
@@ -368,25 +891,85 @@ public partial class RadialMenuWindow : OverlayWindow
             regularMenu == null
                 ? (_glass.LockMenus ? null : "Right-click a sector to customize")
                 : (_glass.LockMenus ? "Open the main menu (Tab)" : "Open the main menu (Tab) · Right-click a sector to customize"));
-        RadialControl.SetMenu(menu, contextual: true);
+        RadialControl.SetMenu(menu, contextual: true, outerSectors: _outerSectors.Count > 0 ? _outerSectors : null);
     }
 
-    private void OnKeyDown(object sender, KeyEventArgs e)
+    private void OnTextInput(object sender, TextCompositionEventArgs e)
     {
-        if (e.Key == Key.Back && !_selecting && CanInteract && _menuHistory.Count > 0)
+        if (!CanInteract || _selecting || _fading || _currentFolderDial is not { } folderDial) return;
+        if (string.IsNullOrEmpty(e.Text)) return;
+        var ch = e.Text[0];
+        if (ch == '/')
         {
-            var prev = _menuHistory.Pop();
-            LoadMenu(prev);
-            if (_menuHistory.Count > 0)
-            {
-                RadialControl.SetContextInfo(prev.Name, "BACK");
-            }
+            _folderFilterActive = true;
+            LoadFolderDial(folderDial.Path, 0, pushHistory: false, filter: _folderFilter);
             e.Handled = true;
             return;
+        }
+        if (char.IsControl(ch)) return;
+        if (!_folderFilterActive && _folderFilter.Length == 0 && ch is 'q' or 'Q' or 'e' or 'E') return;
+        if (_folderFilter.Length >= 32) return;
+
+        _folderFilterActive = true;
+        _folderFilter += ch;
+        LoadFolderDial(folderDial.Path, 0, pushHistory: false, filter: _folderFilter);
+        e.Handled = true;
+    }
+
+    private async void OnKeyDown(object sender, KeyEventArgs e)
+    {
+        if (_currentFolderDial is { } folderDial && !_selecting && CanInteract)
+        {
+            if (e.Key == Key.F && Keyboard.Modifiers == WpfModifiers.Control)
+            {
+                _folderFilterActive = true;
+                LoadFolderDial(folderDial.Path, 0, pushHistory: false, filter: _folderFilter);
+                e.Handled = true;
+                return;
+            }
+            if (e.Key == Key.Back && (_folderFilter.Length > 0 || _folderFilterActive))
+            {
+                if (_folderFilter.Length > 0)
+                    _folderFilter = _folderFilter[..^1];
+                if (_folderFilter.Length == 0)
+                    _folderFilterActive = false;
+                LoadFolderDial(folderDial.Path, 0, pushHistory: false, filter: _folderFilter);
+                e.Handled = true;
+                return;
+            }
+            if (e.Key == Key.Escape && (_folderFilterActive || _folderFilter.Length > 0))
+            {
+                _folderFilter = string.Empty;
+                _folderFilterActive = false;
+                LoadFolderDial(folderDial.Path, 0, pushHistory: false, filter: string.Empty);
+                e.Handled = true;
+                return;
+            }
+        }
+
+        if (e.Key == Key.Back && !_selecting && CanInteract)
+        {
+            if (RadialControl.IsLevelDialActive)
+            {
+                RadialControl.HideLevelDial(invokeExit: true);
+                e.Handled = true;
+                return;
+            }
+            if (await NavigateBackAsync())
+            {
+                e.Handled = true;
+                return;
+            }
         }
 
         if (e.Key == Key.Escape)
         {
+            if (RadialControl.IsLevelDialActive)
+            {
+                RadialControl.HideLevelDial(invokeExit: true);
+                e.Handled = true;
+                return;
+            }
             e.Handled = true;
             CloseWithFade();
             return;
@@ -399,10 +982,10 @@ public partial class RadialMenuWindow : OverlayWindow
             return;
         }
         var modifiers = Keyboard.Modifiers;
-        if (e.Key is Key.W or Key.S &&
-            modifiers is WpfModifiers.Control or (WpfModifiers.Control | WpfModifiers.Shift))
+        if (e.Key is Key.Q or Key.E && !_folderFilterActive &&
+            modifiers is WpfModifiers.None or WpfModifiers.Shift)
         {
-            RadialControl.RotateWithKeyboard(e.Key == Key.S ? 1 : -1,
+            RadialControl.RotateWithKeyboard(e.Key == Key.E ? 1 : -1,
                 outer: modifiers.HasFlag(WpfModifiers.Shift));
             e.Handled = true;
             return;
@@ -450,38 +1033,84 @@ public partial class RadialMenuWindow : OverlayWindow
 
     private void ShowLevel(ActionType type)
     {
-        if (_levelWindow is { } existing)
+        if (!CanInteract || SessionToken.IsCancellationRequested) return;
+        ISystemLevel? service = type switch
         {
-            if (_levelType == type)
+            ActionType.OpenVolume => _serviceProvider?.GetService<AudioLevel>(),
+            ActionType.OpenMicrophone => _serviceProvider?.GetService<MicrophoneLevel>(),
+            ActionType.OpenBrightness => _serviceProvider?.GetService<DisplayLevel>(),
+            _ => null
+        };
+        if (service == null) return;
+
+        bool isBrightness = type == ActionType.OpenBrightness;
+        var title = type switch
+        {
+            ActionType.OpenVolume => "Volume",
+            ActionType.OpenMicrophone => "Microphone",
+            ActionType.OpenBrightness => "Brightness",
+            _ => "Level"
+        };
+        var badge = isBrightness ? "BRIGHTNESS" : type == ActionType.OpenMicrophone ? "INPUT" : "VOLUME";
+        var step = isBrightness ? _glass.BrightnessStep : _glass.VolumeStep;
+        var returnMenu = _menu;
+        var returnContext = _contextDial;
+        var wasContextual = _contextSnapshot != null;
+
+        _ = OpenIntegratedLevelAsync();
+
+        async Task OpenIntegratedLevelAsync()
+        {
+            try
             {
-                existing.Activate();
-                return;
+                var devices = await service.DiscoverAsync(SessionToken);
+                if (devices.Count == 0 || !CanInteract)
+                {
+                    Report(ActionResult.Fail(isBrightness ? "No display supports brightness control." : "No audio device available."));
+                    return;
+                }
+                var reading = await service.ReadAsync(devices[0].Id, SessionToken);
+                var devId = devices[0].Id;
+
+                RadialControl.ShowLevelDial(
+                    title,
+                    badge,
+                    reading.Percent,
+                    isBrightness,
+                    step,
+                    onChanged: pct => _ = ApplyLevelAsync(devId, pct),
+                    onExit: () =>
+                    {
+                        if (wasContextual && returnContext is { } ctx && !ctx.Snapshot.IsExpired)
+                            LoadContextMenu(ctx.Menu, ctx.Snapshot, ctx.Actions, _regularRoot);
+                        else if (returnMenu != null)
+                            LoadMenu(returnMenu);
+                    },
+                    onMute: isBrightness ? null : () => _ = ToggleIntegratedMuteAsync(devId));
+                if (reading.Muted == true) RadialControl.UpdateLevelDialReading(reading.Percent, muted: true);
             }
-            existing.Dismiss();
+            catch (Exception ex) when (ex is COMException or InvalidOperationException)
+            {
+                Report(ActionResult.Fail(isBrightness ? "Brightness control unavailable." : "Audio device unavailable."));
+            }
+
+            async Task ApplyLevelAsync(string deviceId, double pct)
+            {
+                try { await service.SetAsync(deviceId, pct, SessionToken); }
+                catch (COMException) { }
+            }
+
+            async Task ToggleIntegratedMuteAsync(string deviceId)
+            {
+                try
+                {
+                    await service.ToggleMuteAsync(deviceId, SessionToken);
+                    var r = await service.ReadAsync(deviceId, SessionToken);
+                    RadialControl.UpdateLevelDialReading(r.Percent, r.Muted == true);
+                }
+                catch (COMException) { }
+            }
         }
-
-        var level = _serviceProvider.GetRequiredService<OverlayLauncher>().CreateLevelWindow(type, _glass);
-        level.Owner = this;
-        _levelWindow = level;
-        _levelType = type;
-        level.Deactivated += OnLevelDeactivated;
-        level.Closed += OnLevelClosed;
-
-        if (NativeMethods.GetWindowRect(new WindowInteropHelper(this).Handle, out var bounds))
-        {
-            var center = new NativeMethods.POINT { X = (bounds.Left + bounds.Right) / 2, Y = (bounds.Top + bounds.Bottom) / 2 };
-            var work = WindowManager.GetMonitorBounds(center);
-            var halfWidth = (int)Math.Ceiling(level.Width * WindowManager.GetDpiScale(center) / 2);
-            var workRight = work.Left + work.Width;
-            var right = workRight - bounds.Right;
-            var left = bounds.Left - work.Left;
-            center.X = right >= 2 * halfWidth || right >= left ? bounds.Right + halfWidth : bounds.Left - halfWidth;
-            // Keep the positioning anchor on the dial's monitor even when the companion must overlap.
-            if (work.Width > 0) center.X = Math.Clamp(center.X, work.Left, workRight - 1);
-            _serviceProvider.GetRequiredService<RadialMenuService>().PositionAtCursor(level, center);
-        }
-
-        level.Show();
     }
 
     private void OnLevelClosed(object? sender, EventArgs e)
@@ -491,16 +1120,18 @@ public partial class RadialMenuWindow : OverlayWindow
         level.Closed -= OnLevelClosed;
         if (!ReferenceEquals(level, _levelWindow)) return;
         _levelWindow = null;
-        _levelType = null;
     }
 
     protected override void OnClosed(EventArgs e)
     {
         RadialControl.SectorSelected -= OnSectorSelected;
         RadialControl.CenterHubClicked -= OnCenterHubClicked;
+        RadialControl.CenterDragStarted -= OnCenterDragStarted;
+        RadialControl.CenterDragCancelled -= OnCenterDragCancelled;
         RadialControl.SectorEditRequested -= OnSectorEditRequested;
         RadialControl.EmptySectorClicked -= OnEmptySectorClicked;
         KeyDown -= OnKeyDown;
+        TextInput -= OnTextInput;
         base.OnClosed(e);
 
     }
@@ -577,19 +1208,36 @@ public partial class RadialMenuWindow : OverlayWindow
             return;
         }
 
+        if (sector.ActionId is { } inlineId && _inlineDialActions.TryGetValue(inlineId, out var inlineHandler))
+        {
+            await inlineHandler();
+            return;
+        }
+
         if (sector.ActionId is { } id && _actions.TryGetValue(id, out var control) && control.IsEnabled)
         {
+            if (control.Type == ActionType.OpenQuickTextPicker)
+            {
+                await LoadQuickTextDialAsync(pushHistory: true);
+                return;
+            }
+            if (control.Type == ActionType.OpenFolder &&
+                string.Equals(control.Arguments, "dial", StringComparison.OrdinalIgnoreCase))
+            {
+                LoadFolderDial(control.Target, 0, pushHistory: true);
+                return;
+            }
             switch (control.Type)
             {
                 case ActionType.OpenVolume:
                 case ActionType.OpenMicrophone:
+                case ActionType.OpenBrightness:
                     ShowLevel(control.Type);
                     return;
                 case ActionType.VolumeUp:
                 case ActionType.VolumeDown:
                 case ActionType.VolumeMute:
-                    Report(await _serviceProvider.GetRequiredService<ActionExecutorRegistry>()
-                        .ExecuteAsync(control, Session?.InputTarget ?? default, SessionToken));
+                    await ExecuteVolumeAndReadoutAsync(control);
                     return;
             }
         }
@@ -641,6 +1289,8 @@ public partial class RadialMenuWindow : OverlayWindow
             var result = action == null ? ActionResult.Fail("The assigned action no longer exists.") :
                 await registry.ExecuteAsync(action, Session?.InputTarget ?? default, ct);
             Report(result);
+            if (result.Success && action != null)
+                _serviceProvider.GetService<INotificationService>()?.ShowSuccess("Executed", action.Name);
             if (pinned && result.Success && action != null)
                 await _serviceProvider.GetRequiredService<ApplicationHistory>().RecordLaunchAsync(action);
         }

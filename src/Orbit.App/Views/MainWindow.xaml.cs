@@ -23,10 +23,13 @@ public partial class MainWindow : Window
         _vm.OverviewVM.RequestOpenQuickTextPicker += OpenQuickPicker;
     }
 
+    private Task? _initTask;
+
     private async void OnLoaded(object sender, RoutedEventArgs e)
     {
         Loaded -= OnLoaded;
-        await _vm.InitializeAsync();
+        _initTask ??= _vm.InitializeAsync();
+        await _initTask;
     }
 
     private async void OpenRadial(object? sender, EventArgs e) => await _overlays.ShowRadialAsync();
@@ -49,16 +52,20 @@ public partial class MainWindow : Window
 
     internal async Task EditSectorAsync(string menuId, string sectorId, SectorEditMode mode)
     {
+        _initTask ??= _vm.InitializeAsync();
+        await _initTask;
         await _vm.NavigateCommand.ExecuteAsync("RadialMenu");
         if (!_vm.RadialMenuVM.SelectPersistedSector(menuId, sectorId)) return;
         if (mode == SectorEditMode.Editor) return;
         await Dispatcher.InvokeAsync(() => { }, System.Windows.Threading.DispatcherPriority.Loaded);
-        if (mode == SectorEditMode.ChooseFolder)
-            await RadialEditor.ChooseFolderAsync();
-        else if (mode == SectorEditMode.ChooseWebsite)
-            await RadialEditor.ChooseWebsiteAsync();
-        else
-            await RadialEditor.ChooseActionAsync();
+        bool assigned = mode switch
+        {
+            SectorEditMode.ChooseFolder => await RadialEditor.ChooseFolderAsync(),
+            SectorEditMode.ChooseWebsite => await RadialEditor.ChooseWebsiteAsync(),
+            _ => await RadialEditor.ChooseActionAsync()
+        };
+        if (assigned)
+            await _vm.RadialMenuVM.SaveSectorCommand.ExecuteAsync(null);
     }
 
     protected override void OnClosing(CancelEventArgs e)
