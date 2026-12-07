@@ -258,6 +258,8 @@ public sealed class OverlayLauncher
 
         session.Token.ThrowIfCancellationRequested();
         var radialWindow = new RadialMenuWindow(_serviceProvider);
+        session.CanUseOriginalTarget = _windows.IsForeground(session.Target);
+        radialWindow.Session = session;
         radialWindow.ApplyAppearance(settings);
         if (regularMenu != null)
             radialWindow.SetActionDetails(await _serviceProvider.GetRequiredService<IRepository<OrbitAction>>().GetAllAsync());
