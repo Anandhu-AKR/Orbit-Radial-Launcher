@@ -176,12 +176,12 @@ dotnet publish .\src\Orbit.App\Orbit.App.csproj -c Release -r win-x64 --self-con
 **Privacy First**  
 Orbit is completely local-first. All menus, workflows, and snippets stay on your machine in SQLite, and protected Quick Text entries are encrypted with **Windows DPAPI** tied to your Windows account.
 
-▹ [Read the Architecture Overview](docs/ARCHITECTURE.md)
+▹ [Read the Privacy Policy](PRIVACY.md) &nbsp;·&nbsp; [Security Policy](SECURITY.md) &nbsp;·&nbsp; [Architecture Overview](docs/ARCHITECTURE.md)
 
 **Documentation**  
 For complete setup guides, configuration options, and shortcut references, explore the project docs.
 
-▹ [View Documentation](docs/USER_GUIDE.md)
+▹ [User Guide](docs/USER_GUIDE.md) &nbsp;·&nbsp; [Configuration Guide](docs/CONFIGURATION_GUIDE.md) &nbsp;·&nbsp; [Installation Guide](docs/INSTALLATION_GUIDE.md)
 
 <br />
 <br />
@@ -192,7 +192,7 @@ For complete setup guides, configuration options, and shortcut references, explo
 
 <br /><br />
 
-[GitHub](https://github.com/Anandhu-AKR/Orbit-Radial-Launcher) &nbsp; | &nbsp; [MIT License](LICENSE)
+[GitHub](https://github.com/Anandhu-AKR/Orbit-Radial-Launcher) &nbsp; | &nbsp; [Privacy](PRIVACY.md) &nbsp; | &nbsp; [Security](SECURITY.md) &nbsp; | &nbsp; [Contributing](CONTRIBUTING.md) &nbsp; | &nbsp; [Code of Conduct](CODE_OF_CONDUCT.md) &nbsp; | &nbsp; [MIT License](LICENSE)
 
 <br />
 
