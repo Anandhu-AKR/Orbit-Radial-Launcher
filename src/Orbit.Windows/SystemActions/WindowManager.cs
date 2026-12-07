@@ -227,4 +227,19 @@ public class WindowManager
             NativeMethods.ReleaseDC(IntPtr.Zero, hdc);
         }
     }
+
+    public static void TrimWorkingSet()
+    {
+        try
+        {
+            GC.Collect(1, GCCollectionMode.Optimized, blocking: false);
+            NativeMethods.SetProcessWorkingSetSize(
+                NativeMethods.GetCurrentProcess(),
+                new IntPtr(-1),
+                new IntPtr(-1));
+        }
+        catch
+        {
+        }
+    }
 }

@@ -172,6 +172,10 @@ internal sealed class OverlayCoordinator
             session.Cancel();
         session.Dispose();
         session.Completion.TrySetResult();
-        followUp?.Invoke();
+        if (followUp != null)
+            followUp();
+        else if (!_stopping)
+            _dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle,
+                () => Orbit.Windows.SystemActions.WindowManager.TrimWorkingSet());
     }
 }

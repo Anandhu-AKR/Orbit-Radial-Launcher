@@ -119,6 +119,9 @@ public partial class App : Application
 
             if (!isSilentLaunch)
                 ShowMainWindow();
+            else
+                _ = Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.ApplicationIdle,
+                    () => WindowManager.TrimWorkingSet());
         }
         catch (OperationCanceledException) when (_exiting)
         {

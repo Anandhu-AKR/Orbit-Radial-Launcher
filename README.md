@@ -14,6 +14,7 @@
     <img src="https://img.shields.io/badge/Architecture-WPF_|_MVVM-1B1F23?style=flat-square" alt="WPF MVVM" />
     <img src="https://img.shields.io/badge/Typography-Inter_Display-000000?style=flat-square" alt="Inter Display typography" />
     <img src="https://img.shields.io/badge/Security-Windows_DPAPI-107C41?style=flat-square" alt="Windows DPAPI" />
+    <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-2563EB?style=flat-square" alt="MIT License" /></a>
   </p>
 
   <p>
@@ -189,3 +190,9 @@ Comprehensive guides are available in the [`docs/`](docs/) directory:
 ## Fonts and credits
 
 The bundled font notices cover [Inter](assets/fonts/OFL-Inter.txt), [Satoshi](assets/fonts/LICENSE-Satoshi.txt), [Manrope](assets/fonts/OFL-Manrope.txt), and [JetBrains Mono](assets/fonts/OFL-JetBrainsMono.txt).
+
+---
+
+## License
+
+Orbit is open-source software licensed under the [MIT License](LICENSE).

@@ -74,6 +74,7 @@ public partial class MainWindow : Window
         {
             e.Cancel = true;
             Hide();
+            Orbit.Windows.SystemActions.WindowManager.TrimWorkingSet();
         }
 
         base.OnClosing(e);
