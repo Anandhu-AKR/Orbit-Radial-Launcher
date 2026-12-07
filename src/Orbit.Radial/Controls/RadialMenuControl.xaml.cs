@@ -484,8 +484,10 @@ public partial class RadialMenuControl : UserControl
         var hub = Math.Max(1, Math.Min(innerR * 2 - 4, Math.Clamp(_glass.HubSize, 64, 96)));
         CenterHub.Width = CenterHub.Height = hub;
         CenterHub.CornerRadius = new CornerRadius(hub / 2);
-        HubText.MaxWidth = Math.Max(0, hub - 14);
-        HubLogo.Width = HubLogo.Height = Math.Min(44, hub * 0.47);
+        bool hasBadge = ContextBadge.Visibility == Visibility.Visible;
+        HubText.MaxWidth = Math.Max(0, hub - (hasBadge ? 24 : 14));
+        HubText.FontSize = hasBadge ? 11.5 : 13;
+        HubLogo.Width = HubLogo.Height = hasBadge ? Math.Min(34, hub * 0.36) : Math.Min(44, hub * 0.47);
 
         double sweep = 360.0 / _menu.SectorCount;
         double startOffset = isNavPad ? -sweep / 2.0 : 0.0;
@@ -540,9 +542,9 @@ public partial class RadialMenuControl : UserControl
         }
         else
         {
-            // Relative playback mode: intentional left/right directional seek arcs (no fake scrubber)
-            var leftSeek = RadialGeometry.CreateSectorGeometry(Center, radius - 4, radius, -142, -96, rounded: true);
-            var rightSeek = RadialGeometry.CreateSectorGeometry(Center, radius - 4, radius, 96, 142, rounded: true);
+            // Relative playback mode: intentional West/East directional seek arcs (no fake scrubber)
+            var leftSeek = RadialGeometry.CreateSectorGeometry(Center, radius - 4, radius, -115, -65, rounded: true);
+            var rightSeek = RadialGeometry.CreateSectorGeometry(Center, radius - 4, radius, 65, 115, rounded: true);
             leftSeek.Freeze();
             rightSeek.Freeze();
             var seekBrush = CreateFrozenBrush(Color.FromArgb(135, 148, 163, 184));
