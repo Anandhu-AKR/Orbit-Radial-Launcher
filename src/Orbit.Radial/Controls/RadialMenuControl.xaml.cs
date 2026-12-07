@@ -242,11 +242,25 @@ public partial class RadialMenuControl : UserControl
         _levelPercent = Math.Clamp(percent, 0, 100);
         HubLevelText.Text = centerText ?? (muted ? "Muted" : $"{Math.Round(_levelPercent)}%");
         HubLevelText.FontSize = centerText != null ? 16 : (muted ? 17 : 25);
+
+        if (PresentationMode == RadialPresentationMode.CarouselDial)
+        {
+            int marker = Math.Clamp((int)Math.Round((_levelPercent / 100.0) * (LevelBlockCount - 1)), 0, LevelBlockCount - 1);
+            for (int i = 0; i < _levelBlocks.Count; i++)
+            {
+                var (block, _) = _levelBlocks[i];
+                block.Fill = Math.Abs(i - marker) <= 1 ? _accent : LevelDimBrush;
+            }
+            return;
+        }
+
+        bool useAccentInstrument = PresentationMode == RadialPresentationMode.PrecisionDial && centerText != null;
         int litCount = _levelPercent <= 0 ? 0 : (int)Math.Ceiling(_levelPercent / (100.0 / LevelBlockCount));
         for (int i = 0; i < _levelBlocks.Count; i++)
         {
             var (block, activeBrush) = _levelBlocks[i];
-            block.Fill = i < litCount ? (muted ? LevelMutedBrush : activeBrush) : LevelDimBrush;
+            var litBrush = muted ? LevelMutedBrush : (useAccentInstrument ? _accent : activeBrush);
+            block.Fill = i < litCount ? litBrush : LevelDimBrush;
         }
     }
 
@@ -501,26 +515,39 @@ public partial class RadialMenuControl : UserControl
 
     private void RenderArcTrack(double radius)
     {
-        var trackGeom = RadialGeometry.CreateSectorGeometry(Center, radius - 5, radius, -135, 135, rounded: true);
-        trackGeom.Freeze();
-        SectorsCanvas.Children.Add(new Path
+        if (_arcProgress is { } pct)
         {
-            Data = trackGeom,
-            Fill = new SolidColorBrush(Color.FromArgb(70, 148, 163, 184)),
-            IsHitTestVisible = false
-        });
-
-        if (_arcProgress is { } pct && pct > 0.005)
-        {
-            var endAngle = -135 + 270 * pct;
-            var activeGeom = RadialGeometry.CreateSectorGeometry(Center, radius - 5, radius, -135, endAngle, rounded: true);
-            activeGeom.Freeze();
+            var trackGeom = RadialGeometry.CreateSectorGeometry(Center, radius - 5, radius, -135, 135, rounded: true);
+            trackGeom.Freeze();
             SectorsCanvas.Children.Add(new Path
             {
-                Data = activeGeom,
-                Fill = _accent,
+                Data = trackGeom,
+                Fill = new SolidColorBrush(Color.FromArgb(70, 148, 163, 184)),
                 IsHitTestVisible = false
             });
+
+            if (pct > 0.005)
+            {
+                var activeGeom = RadialGeometry.CreateSectorGeometry(Center, radius - 5, radius, -135, -135 + 270 * pct, rounded: true);
+                activeGeom.Freeze();
+                SectorsCanvas.Children.Add(new Path
+                {
+                    Data = activeGeom,
+                    Fill = _accent,
+                    IsHitTestVisible = false
+                });
+            }
+        }
+        else
+        {
+            // Relative playback mode: intentional left/right directional seek arcs (no fake scrubber)
+            var leftSeek = RadialGeometry.CreateSectorGeometry(Center, radius - 4, radius, -142, -96, rounded: true);
+            var rightSeek = RadialGeometry.CreateSectorGeometry(Center, radius - 4, radius, 96, 142, rounded: true);
+            leftSeek.Freeze();
+            rightSeek.Freeze();
+            var seekBrush = CreateFrozenBrush(Color.FromArgb(135, 148, 163, 184));
+            SectorsCanvas.Children.Add(new Path { Data = leftSeek, Fill = seekBrush, IsHitTestVisible = false });
+            SectorsCanvas.Children.Add(new Path { Data = rightSeek, Fill = seekBrush, IsHitTestVisible = false });
         }
     }
 
@@ -534,12 +561,14 @@ public partial class RadialMenuControl : UserControl
             startAngle + _gap / 2, endAngle - _gap / 2, rounded: true);
         geom.Freeze();
 
+        bool isDualInner = PresentationMode == RadialPresentationMode.DualLayerRing && !outer && _outerSectors.Count > 0;
         var path = new Path
         {
             Data = geom,
             Fill = _glassFill,
             Stroke = _edge,
-            StrokeThickness = 1,
+            StrokeThickness = isDualInner ? 0.85 : 1,
+            Opacity = isDualInner ? 0.90 : 1.0,
             StrokeLineJoin = PenLineJoin.Round,
             RenderTransform = ring.Rotation,
             CacheMode = new BitmapCache(),

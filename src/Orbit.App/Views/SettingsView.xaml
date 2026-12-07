@@ -135,7 +135,15 @@
 
                         <CheckBox Content="Enable Context Awareness (Dynamic Radial Menu on selection)"
                                   IsChecked="{Binding Settings.EnableContextAwareness}"
-                                  Foreground="{StaticResource TextPrimaryBrush}" Margin="0,0,0,10" />
+                                  Foreground="{StaticResource TextPrimaryBrush}" Margin="0,0,0,8" />
+
+                        <CheckBox Content="Enable Browser Context Ring (Chrome, Edge, Firefox, Brave, Vivaldi, Opera)"
+                                  IsChecked="{Binding Settings.Glass.EnableBrowserContextRing}"
+                                  Foreground="{StaticResource TextPrimaryBrush}" Margin="0,0,0,8" />
+
+                        <CheckBox Content="Use Classic Radial Rings (disable adaptive Morph modes)"
+                                  IsChecked="{Binding Settings.Glass.UseClassicRadial}"
+                                  Foreground="{StaticResource TextPrimaryBrush}" Margin="0,0,0,12" />
 
                         <TextBlock Text="Contextual dial shortcut" FontWeight="SemiBold" Margin="0,0,0,4"/>
                         <WrapPanel Margin="0,0,0,5">

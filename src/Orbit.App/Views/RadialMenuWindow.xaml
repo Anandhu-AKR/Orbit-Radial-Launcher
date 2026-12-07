@@ -35,6 +35,7 @@
                            FontFamily="Consolas, Segoe UI"
                            FontSize="11.5"
                            Foreground="#CBD5E1"
+                           MaxWidth="332"
                            TextWrapping="Wrap"
                            TextTrimming="CharacterEllipsis"
                            MaxHeight="92" />
