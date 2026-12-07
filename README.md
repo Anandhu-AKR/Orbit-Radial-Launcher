@@ -10,7 +10,7 @@
 
 <br />
 
-<a href="#core-features">Features</a> &nbsp; ⯁ &nbsp; <a href="#built-in-dials--tools">Dials</a> &nbsp; ⯁ &nbsp; <a href="#lightweight-footprint">Memory</a> &nbsp; ⯁ &nbsp; <a href="#install--configure">Install</a> &nbsp; ⯁ &nbsp; <a href="docs/USER_GUIDE.md">Docs</a>
+<a href="#core-features">Features</a> &nbsp; ⯁ &nbsp; <a href="#browser-context-controls">Browser</a> &nbsp; ⯁ &nbsp; <a href="#built-in-dials--tools">Dials</a> &nbsp; ⯁ &nbsp; <a href="#lightweight-footprint">Memory</a> &nbsp; ⯁ &nbsp; <a href="#install--configure">Install</a> &nbsp; ⯁ &nbsp; <a href="docs/USER_GUIDE.md">Docs</a>
 
 <br />
 <br />
@@ -48,8 +48,8 @@
       Click and drag the center Orbit logo to trigger Sleep, Restart, Shut Down, Close All Open Windows, Sign Out, or Lock PC.
     </td>
     <td width="50%" valign="top">
-      <b>⯁ Quick Text &amp; Clipboard</b><br/>
-      Instant snippet picker (<code>{{date}}</code>, <code>{{time}}</code>, <code>{{clipboard}}</code>) and clipboard ring protected at rest with Windows DPAPI.
+      <b>⯁ Smart Text &amp; Clipboard</b><br/>
+      Context-aware tools (Math, Hex↔RGB, JSON, Epoch, JWT Decoder, Base64, URL Decode) plus Quick Text snippets protected with Windows DPAPI.
     </td>
   </tr>
 </table>
@@ -82,6 +82,21 @@
 <br />
 <i>Summon it. Flick it. Done.</i>
 
+</div>
+
+<br />
+<p align="center">⸻ ✧ ⸻</p>
+<br />
+
+<h2 align="center" id="browser-context-controls">B R O W S E R &nbsp; C O N T E X T &nbsp; C O N T R O L S</h2>
+
+<br />
+
+<p align="center">When Chrome, Edge, Firefox, Brave, Vivaldi, Opera, Opera GX, or Chromium is active, Orbit automatically surfaces native browser controls around your cursor — no browser extension required.</p>
+
+<div align="center">
+<br />
+<img src="assets/branding/orbit-browser-ring.png" alt="Orbit Browser Context Ring Preview" width="640" />
 </div>
 
 <br />
