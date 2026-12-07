@@ -39,6 +39,8 @@ public partial class RadialMenuControl : UserControl
     private bool _keyboardSelection;
     private readonly DialRing _innerRing = new();
     private readonly DialRing _outerRing = new();
+    private readonly ScaleTransform _morphScale = new(1, 1, Center.X, Center.Y);
+    private double? _arcProgress;
     private bool _renderingHooked;
     private long _lastFrameTicks;
     private TimeSpan _lastRenderingTime = TimeSpan.MinValue;
@@ -70,6 +72,26 @@ public partial class RadialMenuControl : UserControl
     public Orbit.Core.Models.RadialPresentationMode PresentationMode { get; private set; } = Orbit.Core.Models.RadialPresentationMode.StandardActionRing;
 
     public void SetPresentationMode(Orbit.Core.Models.RadialPresentationMode mode) => PresentationMode = mode;
+
+    public void SetArcProgress(double? normalized0To1)
+    {
+        _arcProgress = normalized0To1 is { } v ? Math.Clamp(v, 0, 1) : null;
+        if (PresentationMode == RadialPresentationMode.ArcController && _menu != null)
+            RenderMenu();
+    }
+
+    private void PlayMorphTransition(FrameworkElement target)
+    {
+        if (!IsLoaded || !IsVisible || !SystemParameters.ClientAreaAnimation) return;
+        target.RenderTransform = _morphScale;
+        var dur = TimeSpan.FromMilliseconds(140);
+        var ease = new System.Windows.Media.Animation.CubicEase { EasingMode = System.Windows.Media.Animation.EasingMode.EaseOut };
+        var scaleAnim = new System.Windows.Media.Animation.DoubleAnimation(0.94, 1.0, dur) { EasingFunction = ease };
+        var fadeAnim = new System.Windows.Media.Animation.DoubleAnimation(0.45, 1.0, dur) { EasingFunction = ease };
+        _morphScale.BeginAnimation(ScaleTransform.ScaleXProperty, scaleAnim);
+        _morphScale.BeginAnimation(ScaleTransform.ScaleYProperty, scaleAnim);
+        target.BeginAnimation(OpacityProperty, fadeAnim);
+    }
     public event EventHandler<RadialSector>? SectorEditRequested;
     public event EventHandler<RadialSector>? EmptySectorClicked;
     public Func<RadialSector, int, bool>? AdjustSector { get; set; }
@@ -212,6 +234,7 @@ public partial class RadialMenuControl : UserControl
         HubLevelText.Visibility = Visibility.Visible;
         SetContextInfo(title, badge, "Drag or scroll ring · Click center or Esc to go back");
         UpdateLevelDialReading(percent, muted: false, centerText: centerText);
+        PlayMorphTransition(LevelLayer);
     }
 
     public void UpdateLevelDialReading(double percent, bool muted = false, string? centerText = null)
@@ -415,6 +438,7 @@ public partial class RadialMenuControl : UserControl
         _keyboardSelection = false;
         HubText.Text = _defaultHubText;
         RenderMenu();
+        PlayMorphTransition(SectorsCanvas);
     }
 
     private void RenderMenu()
@@ -428,7 +452,17 @@ public partial class RadialMenuControl : UserControl
 
         double innerR = _menu.InnerRadius;
         bool hasOuterRing = _outerSectors.Count != 0;
-        var outerRadius = hasOuterRing ? OuterRingEnd : _menu.OuterRadius;
+        bool isNavPad = PresentationMode == RadialPresentationMode.NavigationPad;
+        bool isDualLayer = PresentationMode == RadialPresentationMode.DualLayerRing && hasOuterRing;
+        bool isArc = PresentationMode == RadialPresentationMode.ArcController;
+
+        double innerBound = isDualLayer ? 115 : (hasOuterRing ? InnerRingBoundary : _menu.OuterRadius);
+        double outerStart = isDualLayer ? 127 : OuterRingStart;
+        double outerEnd = isDualLayer ? 192 : OuterRingEnd;
+        if (isNavPad && !hasOuterRing) innerBound = Math.Min(178, _menu.OuterRadius + 14);
+        if (isArc && !hasOuterRing) innerBound = Math.Min(156, _menu.OuterRadius);
+
+        var outerRadius = hasOuterRing ? outerEnd : (isArc ? 186 : innerBound);
         // A layered WPF window passes input through pixels with zero alpha.
         // Keep wheel events on the dial while a gap rotates beneath the pointer.
         DialSurface.Width = DialSurface.Height = 2 * outerRadius;
@@ -438,24 +472,55 @@ public partial class RadialMenuControl : UserControl
         CenterHub.CornerRadius = new CornerRadius(hub / 2);
         HubText.MaxWidth = Math.Max(0, hub - 14);
         HubLogo.Width = HubLogo.Height = Math.Min(44, hub * 0.47);
+
+        double sweep = 360.0 / _menu.SectorCount;
+        double startOffset = isNavPad ? -sweep / 2.0 : 0.0;
         for (int i = 0; i < _menu.SectorCount; i++)
         {
             var sector = _menu.Sectors.FirstOrDefault(s => s.Index == i) ?? new RadialSector { Index = i };
-            var sweep = 360.0 / _menu.SectorCount;
-            RenderSector(sector, innerR, hasOuterRing ? InnerRingBoundary : _menu.OuterRadius, i * sweep, (i + 1) * sweep);
+            double sAngle = startOffset + i * sweep;
+            RenderSector(sector, innerR, innerBound, sAngle, sAngle + sweep);
         }
 
         foreach (var sector in _outerSectors)
         {
             double start = sector.Index * OuterSectorSweep - OuterSectorSweep / 2;
-            RenderSector(sector, OuterRingStart, OuterRingEnd, start, start + OuterSectorSweep, outer: true);
+            RenderSector(sector, outerStart, outerEnd, start, start + OuterSectorSweep, outer: true);
         }
+
+        if (isArc)
+            RenderArcTrack(hasOuterRing ? outerEnd + 4 : 174);
 
         if (!SystemParameters.HighContrast)
         {
             DialShadow.Width = DialShadow.Height =
                 Math.Min(400, 2 * outerRadius + 18);
             DialShadow.Opacity = Math.Clamp(_glass.Shadow, 0, 65) / 100d;
+        }
+    }
+
+    private void RenderArcTrack(double radius)
+    {
+        var trackGeom = RadialGeometry.CreateSectorGeometry(Center, radius - 5, radius, -135, 135, rounded: true);
+        trackGeom.Freeze();
+        SectorsCanvas.Children.Add(new Path
+        {
+            Data = trackGeom,
+            Fill = new SolidColorBrush(Color.FromArgb(70, 148, 163, 184)),
+            IsHitTestVisible = false
+        });
+
+        if (_arcProgress is { } pct && pct > 0.005)
+        {
+            var endAngle = -135 + 270 * pct;
+            var activeGeom = RadialGeometry.CreateSectorGeometry(Center, radius - 5, radius, -135, endAngle, rounded: true);
+            activeGeom.Freeze();
+            SectorsCanvas.Children.Add(new Path
+            {
+                Data = activeGeom,
+                Fill = _accent,
+                IsHitTestVisible = false
+            });
         }
     }
 

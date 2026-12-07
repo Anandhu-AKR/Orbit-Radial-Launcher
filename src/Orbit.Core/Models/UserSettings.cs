@@ -67,4 +67,6 @@ public sealed class GlassPreferences
     public int BrowserRotaryThrottleMs { get; set; } = 140;
     public bool BrowserGesturesEnabled { get; set; }
     public Dictionary<string, string> BrowserShortcutOverrides { get; set; } = [];
+    public bool UseClassicRadial { get; set; }
+    public Dictionary<string, RadialPresentationMode> PresentationOverrides { get; set; } = [];
 }

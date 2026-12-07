@@ -73,7 +73,22 @@ public partial class RadialMenuWindow
             AddOuter(capturedSec.ShortLabel, capturedSec.IconGlyph, () => ExecutePackActionAsync(pack, capturedSec));
         }
 
-        RadialControl.SetContextInfo(pack.Name, pack.Badge, "Context controls · Esc to go back");
+        var descriptor = PresentationResolver.ResolveForProcess(null, _glass);
+        var mode = _glass.UseClassicRadial
+            ? RadialPresentationMode.StandardActionRing
+            : pack.PackId switch
+            {
+                AppPackId.FileExplorer => RadialPresentationMode.IntelligentContextRing,
+                AppPackId.Developer or AppPackId.Documents or AppPackId.Blender => RadialPresentationMode.DualLayerRing,
+                AppPackId.Terminal or AppPackId.Spreadsheets or AppPackId.PdfReader or AppPackId.Presentations or AppPackId.Desktop => RadialPresentationMode.NavigationPad,
+                AppPackId.MediaPlayer => RadialPresentationMode.ArcController,
+                _ => descriptor.Mode
+            };
+        RadialControl.SetPresentationMode(mode);
+        if (mode == RadialPresentationMode.ArcController)
+            RadialControl.SetArcProgress(null);
+
+        RadialControl.SetContextInfo(pack.Name, pack.Badge, $"{mode} · Esc to go back");
         RadialControl.SetMenu(menu, outerSectors: _outerSectors.Count > 0 ? _outerSectors : null);
     }
 
@@ -222,6 +237,7 @@ public partial class RadialMenuWindow
     {
         _browserRotaryLastPercent = 50;
         _lastBrowserRotaryTick = 0;
+        RadialControl.SetPresentationMode(RadialPresentationMode.PrecisionDial);
         RadialControl.ShowLevelDial(
             rotary.Title,
             pack.Badge,

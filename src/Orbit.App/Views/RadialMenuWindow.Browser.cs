@@ -97,6 +97,9 @@ public partial class RadialMenuWindow
         AddOuter("History", "\uE81C", () => ExecuteBrowserActionAsync(profile, "browser.utility.history"));
         AddOuter("DevTools", "\uE943", () => ExecuteBrowserActionAsync(profile, "browser.developer.devtools"));
 
+        RadialControl.SetPresentationMode(_glass.UseClassicRadial
+            ? RadialPresentationMode.StandardActionRing
+            : RadialPresentationMode.DualLayerRing);
         RadialControl.SetContextInfo(profile.DisplayName, "BROWSER", "Clockwise primary controls · Esc to go back");
         RadialControl.SetMenu(menu, outerSectors: _outerSectors.Count > 0 ? _outerSectors : null);
     }
