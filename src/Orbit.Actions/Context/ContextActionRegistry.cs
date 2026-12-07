@@ -14,10 +14,39 @@ using Orbit.Windows.Processes;
 
 namespace Orbit.Actions.Context;
 
-public class ContextActionRegistry
+public partial class ContextActionRegistry
 {
+    private static readonly JsonSerializerOptions IndentedJsonOptions = new() { WriteIndented = true };
     private readonly List<ContextActionDescriptor> _descriptors = new();
     private readonly ILogger<ContextActionRegistry> _logger;
+    private IReadOnlyList<ContextActionDescriptor>? _configurableCache;
+
+    [GeneratedRegex(@"^[\d\.\+\-\*\/\(\)\s]+$")]
+    private static partial Regex MathExprRegex();
+
+    [GeneratedRegex(@"^#?([0-9a-fA-F]{6})$")]
+    private static partial Regex HexColorRegex();
+
+    [GeneratedRegex(@"^rgb\(\s*(\d{1,3})\s*,\s*(\d{1,3})\s*,\s*(\d{1,3})\s*\)$", RegexOptions.IgnoreCase)]
+    private static partial Regex RgbColorRegex();
+
+    [GeneratedRegex(@"^\d{10}(\d{3})?$")]
+    private static partial Regex EpochRegex();
+
+    [GeneratedRegex(@"^[A-Za-z0-9+/]+={0,2}$")]
+    private static partial Regex Base64Regex();
+
+    [GeneratedRegex(@"%[0-9A-Fa-f]{2}")]
+    private static partial Regex PercentEncodedRegex();
+
+    [GeneratedRegex(@"[\r\n\t]+")]
+    private static partial Regex NewlineTabRegex();
+
+    [GeneratedRegex(@"[ \t]+")]
+    private static partial Regex MultiSpaceRegex();
+
+    [GeneratedRegex(@"\r?\n[ \t]+")]
+    private static partial Regex LeadingLineSpaceRegex();
 
     public ContextActionRegistry(ILogger<ContextActionRegistry> logger)
     {
@@ -28,10 +57,11 @@ public class ContextActionRegistry
     public void RegisterAction(ContextActionDescriptor descriptor)
     {
         _descriptors.Add(descriptor);
+        _configurableCache = null;
     }
 
     public IReadOnlyList<ContextActionDescriptor> GetConfigurableActions() =>
-        _descriptors.Where(action => action.IsEnabled).OrderBy(action => action.Order).ToArray();
+        _configurableCache ??= _descriptors.Where(action => action.IsEnabled).OrderBy(action => action.Order).ToArray();
 
     public IReadOnlyList<ContextActionDescriptor> GetActionsForContext(
         ContextSnapshot snapshot, GlassPreferences? preferences = null)
@@ -53,6 +83,14 @@ public class ContextActionRegistry
     public static IReadOnlyList<ContextActionDescriptor> OrderActions(
         IEnumerable<ContextActionDescriptor> actions, IReadOnlyList<string> order)
     {
+        if (order.Count == 0)
+        {
+            return actions
+                .OrderBy(action => action.SupportedContext == ContextType.TextSelection && action.CanExecute != null ? 0 : 1)
+                .ThenBy(action => action.Order)
+                .ToArray();
+        }
+
         var ranks = new Dictionary<string, int>(StringComparer.Ordinal);
         for (var i = 0; i < order.Count; i++)
             ranks.TryAdd(order[i], i);
@@ -82,7 +120,7 @@ public class ContextActionRegistry
 
                 string text = snap.SelectedText ?? "";
                 string title = text.Length > 25 ? text.Substring(0, 25).Trim() + "..." : text;
-                title = Regex.Replace(title, @"[\r\n\t]+", " ");
+                title = NewlineTabRegex().Replace(title, " ");
 
                 var snippet = new Snippet
                 {
@@ -212,8 +250,8 @@ public class ContextActionRegistry
                 var clip = sp.GetRequiredService<IClipboardService>();
                 var notif = sp.GetRequiredService<INotificationService>();
                 string text = snap.SelectedText ?? "";
-                string cleaned = Regex.Replace(text, @"[ \t]+", " ");
-                cleaned = Regex.Replace(cleaned, @"\r?\n[ \t]+", Environment.NewLine);
+                string cleaned = MultiSpaceRegex().Replace(text, " ");
+                cleaned = LeadingLineSpaceRegex().Replace(cleaned, Environment.NewLine);
                 await clip.SetTextAsync(cleaned.Trim());
                 notif.ShowSuccess("Normalized whitespace and copied");
                 return ActionResult.Ok();
@@ -309,6 +347,66 @@ public class ContextActionRegistry
                 var clip = sp.GetRequiredService<IClipboardService>();
                 await clip.SetTextAsync(result);
                 sp.GetRequiredService<INotificationService>().ShowSuccess($"Result: {result} (copied)", "Calculator");
+                return ActionResult.Ok();
+            }
+        });
+
+        _descriptors.Add(new ContextActionDescriptor
+        {
+            Id = "ctx.text.jwt_decode",
+            Name = "Decode JWT",
+            Description = "Decode JWT header and payload JSON and copy",
+            IconGlyph = "\uE72E",
+            Color = "#F59E0B",
+            SupportedContext = ContextType.TextSelection,
+            Order = 16,
+            CanExecute = snap => TryDecodeJwt(snap.SelectedText, out _),
+            CustomExecution = async (snap, sp) =>
+            {
+                if (!TryDecodeJwt(snap.SelectedText, out var decoded))
+                    return ActionResult.Fail("Selection is not a valid JWT.");
+                await sp.GetRequiredService<IClipboardService>().SetTextAsync(decoded);
+                sp.GetRequiredService<INotificationService>().ShowSuccess("Decoded JWT copied to clipboard", "JWT Inspector");
+                return ActionResult.Ok();
+            }
+        });
+
+        _descriptors.Add(new ContextActionDescriptor
+        {
+            Id = "ctx.text.base64",
+            Name = "Base64 ↔ Text",
+            Description = "Decode Base64 to text or encode plain text to Base64",
+            IconGlyph = "\uE943",
+            Color = "#6366F1",
+            SupportedContext = ContextType.TextSelection,
+            Order = 17,
+            CanExecute = snap => TryTransformBase64(snap.SelectedText, out _, out _),
+            CustomExecution = async (snap, sp) =>
+            {
+                if (!TryTransformBase64(snap.SelectedText, out var output, out bool decoded))
+                    return ActionResult.Fail("Could not transform Base64.");
+                await sp.GetRequiredService<IClipboardService>().SetTextAsync(output);
+                sp.GetRequiredService<INotificationService>().ShowSuccess(
+                    decoded ? "Decoded Base64 copied" : "Encoded Base64 copied", "Base64");
+                return ActionResult.Ok();
+            }
+        });
+
+        _descriptors.Add(new ContextActionDescriptor
+        {
+            Id = "ctx.text.url_decode",
+            Name = "URL Decode",
+            Description = "Decode percent-encoded URL text and copy",
+            IconGlyph = "\uE71B",
+            Color = "#06B6D4",
+            SupportedContext = ContextType.TextSelection,
+            Order = 18,
+            CanExecute = snap => !string.IsNullOrWhiteSpace(snap.SelectedText) && PercentEncodedRegex().IsMatch(snap.SelectedText),
+            CustomExecution = async (snap, sp) =>
+            {
+                var decoded = Uri.UnescapeDataString((snap.SelectedText ?? "").Trim());
+                await sp.GetRequiredService<IClipboardService>().SetTextAsync(decoded);
+                sp.GetRequiredService<INotificationService>().ShowSuccess("Decoded URL text copied", "URL Decode");
                 return ActionResult.Ok();
             }
         });
@@ -791,17 +889,23 @@ public class ContextActionRegistry
     private static bool TryEvaluateMath(string? raw, out string result)
     {
         result = "";
-        var text = raw?.Trim();
-        if (string.IsNullOrEmpty(text) || text.Length > 120 ||
-            !Regex.IsMatch(text, @"^[\d\.\+\-\*\/\(\)\s]+$") ||
-            !text.Any(c => c is '+' or '-' or '*' or '/'))
+        var text = raw?.Trim().TrimEnd('=').Trim();
+        if (string.IsNullOrEmpty(text) || text.Length > 120)
+            return false;
+        text = text.Replace("×", "*").Replace("÷", "/").Replace(",", "");
+        if (!MathExprRegex().IsMatch(text) || !text.Any(c => c is '+' or '-' or '*' or '/'))
             return false;
         try
         {
             using var dt = new DataTable();
             var value = dt.Compute(text, "");
             if (value == null || value == DBNull.Value) return false;
-            result = Convert.ToString(value, CultureInfo.InvariantCulture) ?? "";
+            if (value is double d)
+                result = Math.Round(d, 8).ToString("G15", CultureInfo.InvariantCulture);
+            else if (value is decimal m)
+                result = m.ToString("G29", CultureInfo.InvariantCulture);
+            else
+                result = Convert.ToString(value, CultureInfo.InvariantCulture) ?? "";
             return !string.IsNullOrEmpty(result);
         }
         catch { return false; }
@@ -812,7 +916,7 @@ public class ContextActionRegistry
         converted = "";
         var text = raw?.Trim();
         if (string.IsNullOrEmpty(text)) return false;
-        var hexMatch = Regex.Match(text, @"^#?([0-9a-fA-F]{6})$");
+        var hexMatch = HexColorRegex().Match(text);
         if (hexMatch.Success && text.StartsWith('#'))
         {
             var hex = hexMatch.Groups[1].Value;
@@ -822,7 +926,7 @@ public class ContextActionRegistry
             converted = $"rgb({r}, {g}, {b})";
             return true;
         }
-        var rgbMatch = Regex.Match(text, @"^rgb\(\s*(\d{1,3})\s*,\s*(\d{1,3})\s*,\s*(\d{1,3})\s*\)$", RegexOptions.IgnoreCase);
+        var rgbMatch = RgbColorRegex().Match(text);
         if (rgbMatch.Success &&
             int.TryParse(rgbMatch.Groups[1].Value, out int rr) && rr <= 255 &&
             int.TryParse(rgbMatch.Groups[2].Value, out int gg) && gg <= 255 &&
@@ -838,7 +942,7 @@ public class ContextActionRegistry
     {
         formatted = "";
         var text = raw?.Trim();
-        if (string.IsNullOrEmpty(text) || !Regex.IsMatch(text, @"^\d{10}(\d{3})?$") || !long.TryParse(text, out var num))
+        if (string.IsNullOrEmpty(text) || !EpochRegex().IsMatch(text) || !long.TryParse(text, out var num))
             return false;
         try
         {
@@ -860,10 +964,59 @@ public class ContextActionRegistry
         try
         {
             using var doc = JsonDocument.Parse(text);
-            pretty = JsonSerializer.Serialize(doc.RootElement, new JsonSerializerOptions { WriteIndented = true });
+            pretty = JsonSerializer.Serialize(doc.RootElement, IndentedJsonOptions);
             return true;
         }
         catch { return false; }
+    }
+
+    private static bool TryDecodeJwt(string? raw, out string formatted)
+    {
+        formatted = "";
+        var text = raw?.Trim();
+        if (string.IsNullOrEmpty(text) || text.Length > 8000) return false;
+        var parts = text.Split('.');
+        if (parts.Length != 3 || parts[0].Length < 4 || parts[1].Length < 4) return false;
+        try
+        {
+            static string DecodeSegment(string seg)
+            {
+                var padded = seg.Replace('-', '+').Replace('_', '/');
+                int mod = padded.Length % 4;
+                if (mod > 0) padded = padded.PadRight(padded.Length + (4 - mod), '=');
+                var json = Encoding.UTF8.GetString(Convert.FromBase64String(padded));
+                using var doc = JsonDocument.Parse(json);
+                return JsonSerializer.Serialize(doc.RootElement, IndentedJsonOptions);
+            }
+            formatted = $"// Header{Environment.NewLine}{DecodeSegment(parts[0])}{Environment.NewLine}// Payload{Environment.NewLine}{DecodeSegment(parts[1])}";
+            return true;
+        }
+        catch { return false; }
+    }
+
+    private static bool TryTransformBase64(string? raw, out string output, out bool decoded)
+    {
+        output = "";
+        decoded = false;
+        var text = raw?.Trim();
+        if (string.IsNullOrEmpty(text) || text.Length > 10000) return false;
+        if (text.Length >= 8 && text.Length % 4 == 0 && Base64Regex().IsMatch(text))
+        {
+            try
+            {
+                var bytes = Convert.FromBase64String(text);
+                var str = Encoding.UTF8.GetString(bytes);
+                if (str.Length > 0 && str.All(c => !char.IsControl(c) || c is '\r' or '\n' or '\t'))
+                {
+                    output = str;
+                    decoded = true;
+                    return true;
+                }
+            }
+            catch { }
+        }
+        output = Convert.ToBase64String(Encoding.UTF8.GetBytes(text));
+        return true;
     }
 
     private static bool TryResolveExistingPath(string? raw, out string path, out bool isDirectory)
