@@ -62,4 +62,9 @@ public sealed class GlassPreferences
     public bool ToggleRadial { get; set; }
     public string MouseActivation { get; set; } = "Off";
     public bool ReleaseToExecute { get; set; }
+    public bool EnableBrowserContextRing { get; set; } = true;
+    public bool AutoSwitchBrowserRing { get; set; }
+    public int BrowserRotaryThrottleMs { get; set; } = 140;
+    public bool BrowserGesturesEnabled { get; set; }
+    public Dictionary<string, string> BrowserShortcutOverrides { get; set; } = [];
 }

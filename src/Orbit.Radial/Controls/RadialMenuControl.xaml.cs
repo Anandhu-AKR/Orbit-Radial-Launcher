@@ -184,7 +184,7 @@ public partial class RadialMenuControl : UserControl
     }
 
     public void ShowLevelDial(string title, string badge, double percent, bool isBrightness, double step,
-        Action<double> onChanged, Action? onExit, Action? onMute = null)
+        Action<double> onChanged, Action? onExit, Action? onMute = null, string? centerText = null)
     {
         StopRotation();
         _hoveredIndex = -1;
@@ -207,14 +207,14 @@ public partial class RadialMenuControl : UserControl
         HubLogo.Visibility = Visibility.Collapsed;
         HubLevelText.Visibility = Visibility.Visible;
         SetContextInfo(title, badge, "Drag or scroll ring · Click center or Esc to go back");
-        UpdateLevelDialReading(percent);
+        UpdateLevelDialReading(percent, muted: false, centerText: centerText);
     }
 
-    public void UpdateLevelDialReading(double percent, bool muted = false)
+    public void UpdateLevelDialReading(double percent, bool muted = false, string? centerText = null)
     {
         _levelPercent = Math.Clamp(percent, 0, 100);
-        HubLevelText.Text = muted ? "Muted" : $"{Math.Round(_levelPercent)}%";
-        HubLevelText.FontSize = muted ? 17 : 25;
+        HubLevelText.Text = centerText ?? (muted ? "Muted" : $"{Math.Round(_levelPercent)}%");
+        HubLevelText.FontSize = centerText != null ? 16 : (muted ? 17 : 25);
         int litCount = _levelPercent <= 0 ? 0 : (int)Math.Ceiling(_levelPercent / (100.0 / LevelBlockCount));
         for (int i = 0; i < _levelBlocks.Count; i++)
         {

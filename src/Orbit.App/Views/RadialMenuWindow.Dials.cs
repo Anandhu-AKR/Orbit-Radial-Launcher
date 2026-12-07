@@ -5,6 +5,7 @@ using System.Windows.Interop;
 using System.Windows.Media.Imaging;
 using Microsoft.Extensions.DependencyInjection;
 using Orbit.Actions.ActionRegistry;
+using Orbit.Actions.Browser;
 using Orbit.App.ViewModels;
 using Orbit.Core.Interfaces;
 using Orbit.Core.Models;
@@ -75,16 +76,9 @@ public partial class RadialMenuWindow
             AddOuter("Clipboard", "\uE77F", () => LoadClipboardDialAsync(pushHistory: true));
             AddOuter("Timer", "\uE823", () => { LoadTimerDial(pushHistory: true); return Task.CompletedTask; });
         }
-        else if (process is "chrome" or "msedge" or "firefox" or "brave" or "opera" or "vivaldi" or "arc")
+        else if (BrowserCatalog.Detect(process) is { } browser && _glass.EnableBrowserContextRing)
         {
-            AddOuter("New Tab", "\uE710", () => SendTargetShortcutAsync(0x11, 0x54)); // Ctrl+T
-            AddOuter("Reopen Tab", "\uE7A7", () => SendTargetShortcutAsync(0x11, 0x10, 0x54)); // Ctrl+Shift+T
-            AddOuter("Close Tab", "\uE711", () => SendTargetShortcutAsync(0x11, 0x57)); // Ctrl+W
-            AddOuter("Find", "\uE721", () => SendTargetShortcutAsync(0x11, 0x46)); // Ctrl+F
-            AddOuter("DevTools", "\uE943", () => SendTargetShortcutAsync(0x7B)); // F12
-            AddOuter("History", "\uE81C", () => SendTargetShortcutAsync(0x11, 0x48)); // Ctrl+H
-            AddOuter("Downloads", "\uE896", () => SendTargetShortcutAsync(0x11, 0x4A)); // Ctrl+J
-            AddOuter("Clipboard", "\uE77F", () => LoadClipboardDialAsync(pushHistory: true));
+            LoadBrowserOuterSectors(browser);
         }
         else if (process is "explorer")
         {

@@ -1021,12 +1021,14 @@ public partial class RadialMenuWindow : OverlayWindow
 
     private void OnLevelDeactivated(object? sender, EventArgs e) => QueueOutsideDismissal();
 
+    private bool _suppressOutsideDismissal;
+
     private void QueueOutsideDismissal()
     {
-        if (!CanInteract || Dispatcher.HasShutdownStarted) return;
+        if (!CanInteract || _suppressOutsideDismissal || Dispatcher.HasShutdownStarted) return;
         _ = Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, () =>
         {
-            if (CanInteract && !IsActive && _levelWindow?.IsActive != true && _editorMenu?.IsOpen != true)
+            if (CanInteract && !_suppressOutsideDismissal && !IsActive && _levelWindow?.IsActive != true && _editorMenu?.IsOpen != true)
                 Dismiss();
         });
     }
