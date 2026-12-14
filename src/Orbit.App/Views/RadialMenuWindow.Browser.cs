@@ -334,7 +334,9 @@ public partial class RadialMenuWindow
             .ToList();
 
         const int innerSlots = 6;
-        int startIdx = _websitePage * innerSlots;
+        const int maxOuterSites = 7;
+        int pageCapacity = innerSlots + maxOuterSites;
+        int startIdx = _websitePage * pageCapacity;
         if (startIdx >= ordered.Count && _websitePage > 0)
         {
             _websitePage = 0;
@@ -381,20 +383,20 @@ public partial class RadialMenuWindow
             });
         }
 
-        if (_websitePage > 0)
+        bool hasPrev = _websitePage > 0;
+        bool hasNext = startIdx + pageCapacity < ordered.Count;
+        int outerSiteSlots = maxOuterSites - (hasPrev ? 1 : 0) - (hasNext ? 1 : 0);
+
+        if (hasPrev)
             AddOuter("Prev Page", "\uE72B", () => LoadWebsitesDialAsync(_websiteBrowserProfile, pushHistory: false, page: _websitePage - 1));
 
-        foreach (var extra in ordered.Skip(startIdx + innerSlots).Take(6))
+        foreach (var extra in ordered.Skip(startIdx + innerSlots).Take(outerSiteSlots))
             AddSiteSector(_outerSectors, extra, inner: false);
 
-        if (startIdx + innerSlots < ordered.Count)
+        if (hasNext)
             AddOuter("Next Page", "\uE72A", () => LoadWebsitesDialAsync(_websiteBrowserProfile, pushHistory: false, page: _websitePage + 1));
 
         AddOuter("Add Site", "\uE710", AddWebsiteBookmarkAsync);
-        AddOuter("Back", "\uE72B", async () =>
-        {
-            if (!await NavigateBackAsync()) CloseWithFade();
-        });
 
         RadialControl.SetPresentationMode(RadialPresentationMode.DualLayerRing);
         RadialControl.SetContextInfo("Websites", "BOOKMARKS", "Click to open · Right-click to manage · Esc to go back");
