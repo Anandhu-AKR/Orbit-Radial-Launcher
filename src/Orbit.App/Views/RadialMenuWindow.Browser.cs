@@ -2,6 +2,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Orbit.Actions.Browser;
 using Orbit.Core.Interfaces;
 using Orbit.Core.Models;
+using Orbit.Windows.Context;
 using Orbit.Windows.Processes;
 using Orbit.Windows.Windows;
 using ContextMenu = System.Windows.Controls.ContextMenu;
@@ -95,7 +96,7 @@ public partial class RadialMenuWindow
 
         // High-frequency outer shortcuts
         AddOuter("Sites", "\uE71B", () => LoadWebsitesDialAsync(profile, pushHistory: true));
-        AddOuter("Tab Wheel", "\uE737", () => { OpenBrowserTabRotary(profile); return Task.CompletedTask; });
+        AddOuter("Tab Wheel", "\uE737", () => LoadBrowserTabsDialAsync(profile, pushHistory: true));
         AddOuter("Zoom Dial", "\uE8A3", () => { OpenBrowserZoomRotary(profile); return Task.CompletedTask; });
         AddOuter("Forward", "\uE72A", () => ExecuteBrowserActionAsync(profile, "browser.navigation.forward"));
         AddOuter("Address", "\uE70F", () => ExecuteBrowserActionAsync(profile, "browser.navigation.address"));
@@ -137,7 +138,7 @@ public partial class RadialMenuWindow
         }
 
         AddTool("Sites", "\uE71B", "#0EA5E9", () => LoadWebsitesDialAsync(profile, pushHistory: true));
-        AddTool("Tab Wheel", "\uE737", "#3B82F6", () => { OpenBrowserTabRotary(profile); return Task.CompletedTask; });
+        AddTool("Tab Wheel", "\uE737", "#3B82F6", () => LoadBrowserTabsDialAsync(profile, pushHistory: true));
         AddTool("Zoom Dial", "\uE8A3", "#10B981", () => { OpenBrowserZoomRotary(profile); return Task.CompletedTask; });
         AddTool("Tabs", "\uE710", "#6366F1", () => { LoadBrowserCategoryRing(profile, BrowserCategory.TabManagement, "Tab Management"); return Task.CompletedTask; });
         AddTool("Navigate", "\uE80F", "#0EA5E9", () => { LoadBrowserCategoryRing(profile, BrowserCategory.Navigation, "Navigation"); return Task.CompletedTask; });
@@ -189,33 +190,145 @@ public partial class RadialMenuWindow
         RadialControl.SetMenu(menu, outerSectors: _outerSectors.Count > 0 ? _outerSectors : null);
     }
 
-    private void OpenBrowserTabRotary(BrowserProfile profile)
+    private async Task LoadBrowserTabsDialAsync(BrowserProfile profile, bool pushHistory = true, int page = 0)
     {
-        _browserRotaryLastPercent = 50;
-        _lastBrowserRotaryTick = 0;
-        RadialControl.ShowLevelDial(
-            "Tab Switcher",
-            profile.DisplayName.ToUpperInvariant(),
-            50,
-            isBrightness: false,
-            step: 8,
-            onChanged: next =>
+        var target = Session?.InputTarget ?? default;
+        var enumSvc = _serviceProvider.GetService<WindowEnumerationService>();
+        var tabs = target.IsKnown
+            ? await BrowserTabService.GetTabsAsync(target.Handle, profile.ProcessName, enumSvc)
+            : [];
+        if (!CanInteract || SessionToken.IsCancellationRequested) return;
+
+        if (pushHistory && _menu != null) _menuHistory.Push(_menu);
+        ResetVolumeWheel();
+        HideSnippetPreview();
+        _inlineDialActions.Clear();
+        _websiteSectors.Clear();
+        _outerSectors.Clear();
+
+        if (tabs.Count == 0)
+        {
+            // Fallback when UIA exposes no tabs (e.g., minimized/PWA): quick tab-slot shortcuts
+            var fallbackMenu = new RadialMenu { Name = $"{profile.DisplayName} Tabs", SectorCount = 6 };
+            _menu = fallbackMenu;
+            void AddFallback(string label, string glyph, string actionId)
             {
-                double delta = next - _browserRotaryLastPercent;
-                if (Math.Abs(delta) < 1) return;
-                _browserRotaryLastPercent = next;
-                bool forward = delta > 0;
-                _ = DispatchBrowserRotaryStepAsync(
-                    profile,
-                    forward ? "browser.tab.next" : "browser.tab.previous",
-                    forward ? "Next →" : "← Prev");
-            },
-            onExit: () =>
+                var id = $"btab-fb-{fallbackMenu.Sectors.Count}";
+                _inlineDialActions[id] = () => ExecuteBrowserActionAsync(profile, actionId);
+                fallbackMenu.Sectors.Add(new RadialSector
+                {
+                    MenuId = fallbackMenu.Id,
+                    Index = fallbackMenu.Sectors.Count,
+                    Label = label,
+                    ActionId = id,
+                    IconGlyph = glyph,
+                    Color = profile.AccentColor,
+                    IsEnabled = true
+                });
+            }
+            AddFallback("Prev Tab", "\uE72B", "browser.tab.previous");
+            AddFallback("Tab 1", "\uE737", "browser.tab.1");
+            AddFallback("Tab 2", "\uE737", "browser.tab.2");
+            AddFallback("Next Tab", "\uE72A", "browser.tab.next");
+            AddFallback("Last Tab", "\uE893", "browser.tab.last");
+            AddFallback("New Tab", "\uE710", "browser.tab.new");
+            RadialControl.SetPresentationMode(RadialPresentationMode.StandardActionRing);
+            RadialControl.SetContextInfo("Open Tabs", profile.DisplayName.ToUpperInvariant(), "Click to switch · Esc to go back");
+            RadialControl.SetMenu(fallbackMenu);
+            return;
+        }
+
+        const int innerSlots = 6;
+        const int maxOuterTabs = 6;
+        int pageCapacity = innerSlots + maxOuterTabs;
+        int startIdx = Math.Max(0, page) * pageCapacity;
+        if (startIdx >= tabs.Count) { page = 0; startIdx = 0; }
+
+        var menu = new RadialMenu { Name = "Open Tabs", SectorCount = Math.Clamp(Math.Min(tabs.Count - startIdx, innerSlots), 4, 6) };
+        if (tabs.Count - startIdx is 5) menu.SectorCount = 6;
+        _menu = menu;
+
+        void AddTabSector(ICollection<RadialSector> dest, BrowserTabEntry tab, bool inner)
+        {
+            var captured = tab;
+            var id = $"btab-{(inner ? "i" : "o")}-{dest.Count}";
+            _inlineDialActions[id] = () => ActivateBrowserTabAsync(profile, captured);
+            var label = captured.IsActive ? $"● {captured.Title}" : captured.Title;
+            dest.Add(new RadialSector
             {
-                if (_menu != null) RadialControl.SetContextInfo(_menu.Name, profile.DisplayName.ToUpperInvariant());
-            },
-            centerText: "Tabs");
+                MenuId = menu.Id,
+                Index = dest.Count,
+                Label = label,
+                ActionId = id,
+                IconGlyph = captured.IsActive ? "\uE735" : "\uE737",
+                Color = captured.IsActive ? profile.AccentColor : "#64748B",
+                IsEnabled = true
+            });
+        }
+
+        foreach (var tab in tabs.Skip(startIdx).Take(menu.SectorCount))
+            AddTabSector(menu.Sectors, tab, inner: true);
+
+        while (menu.Sectors.Count < menu.SectorCount)
+        {
+            var id = $"btab-new-{menu.Sectors.Count}";
+            _inlineDialActions[id] = () => ExecuteBrowserActionAsync(profile, "browser.tab.new");
+            menu.Sectors.Add(new RadialSector
+            {
+                MenuId = menu.Id,
+                Index = menu.Sectors.Count,
+                Label = "New Tab",
+                ActionId = id,
+                IconGlyph = "\uE710",
+                Color = profile.AccentColor,
+                IsEnabled = true
+            });
+        }
+
+        bool hasPrev = page > 0;
+        bool hasNext = startIdx + menu.SectorCount + maxOuterTabs < tabs.Count;
+        int outerTabSlots = maxOuterTabs - (hasPrev ? 1 : 0) - (hasNext ? 1 : 0);
+
+        if (hasPrev)
+            AddOuter("Prev Page", "\uE72B", () => LoadBrowserTabsDialAsync(profile, pushHistory: false, page: page - 1));
+
+        foreach (var extra in tabs.Skip(startIdx + menu.SectorCount).Take(outerTabSlots))
+            AddTabSector(_outerSectors, extra, inner: false);
+
+        if (hasNext)
+            AddOuter("Next Page", "\uE72A", () => LoadBrowserTabsDialAsync(profile, pushHistory: false, page: page + 1));
+
+        AddOuter("Prev Tab", "\uE72B", () => ExecuteBrowserActionAsync(profile, "browser.tab.previous"));
+        AddOuter("Next Tab", "\uE72A", () => ExecuteBrowserActionAsync(profile, "browser.tab.next"));
+
+        RadialControl.SetPresentationMode(_outerSectors.Count > 0 ? RadialPresentationMode.DualLayerRing : RadialPresentationMode.StandardActionRing);
+        RadialControl.SetContextInfo($"{tabs.Count} Open Tab{(tabs.Count == 1 ? "" : "s")}", profile.DisplayName.ToUpperInvariant(), "Click any tab to switch · Esc to go back");
+        RadialControl.SetMenu(menu, outerSectors: _outerSectors.Count > 0 ? _outerSectors : null);
     }
+
+    private Task ActivateBrowserTabAsync(BrowserProfile profile, BrowserTabEntry tab) => ExecuteAfterDismissalAsync(ct =>
+    {
+        var activation = _serviceProvider.GetRequiredService<WindowActivationService>();
+        var target = tab.WindowHandle != IntPtr.Zero
+            ? activation.Capture(tab.WindowHandle)
+            : (Session?.InputTarget ?? default);
+        if (target.IsKnown)
+            activation.Activate(target);
+
+        if (BrowserTabService.TrySelectTab(tab))
+        {
+            _serviceProvider.GetService<INotificationService>()?.ShowSuccess(tab.Title, profile.DisplayName);
+            return Task.CompletedTask;
+        }
+
+        // Fallback to Ctrl+1..8 if UIA SelectionItemPattern is not exposed
+        if (tab.Index is >= 1 and <= 8 && target.IsKnown)
+        {
+            var keyboard = _serviceProvider.GetRequiredService<KeyboardInputService>();
+            Report(keyboard.Send(target, [0x11, (ushort)(0x30 + tab.Index)], ct));
+        }
+        return Task.CompletedTask;
+    });
 
     private void OpenBrowserZoomRotary(BrowserProfile profile)
     {
