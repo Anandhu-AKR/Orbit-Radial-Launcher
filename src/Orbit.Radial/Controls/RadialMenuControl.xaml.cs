@@ -16,6 +16,8 @@ public partial class RadialMenuControl : UserControl
     private IReadOnlyList<RadialSector> _outerSectors = [];
     private int _hoveredIndex = -1;
     private readonly List<Path> _sectorPaths = new();
+    private readonly List<(ScaleTransform PathScale, TransformGroup PathTransform, Transform RingRotation, ScaleTransform LabelScale, StackPanel LabelPanel, double BaseStroke)> _sectorVisuals = new();
+    private static readonly System.Windows.Media.Effects.DropShadowEffect HoverPopShadow = CreateHoverShadow();
     private string _defaultHubText = "Orbit";
     private bool _contextual;
     private GlassPreferences _glass = new();
@@ -153,6 +155,19 @@ public partial class RadialMenuControl : UserControl
         var brush = new SolidColorBrush(color);
         brush.Freeze();
         return brush;
+    }
+
+    private static System.Windows.Media.Effects.DropShadowEffect CreateHoverShadow()
+    {
+        var shadow = new System.Windows.Media.Effects.DropShadowEffect
+        {
+            BlurRadius = 16,
+            ShadowDepth = 3,
+            Opacity = 0.5,
+            Color = Colors.Black
+        };
+        shadow.Freeze();
+        return shadow;
     }
 
     private void BuildLevelBlocks()
@@ -459,6 +474,7 @@ public partial class RadialMenuControl : UserControl
     {
         SectorsCanvas.Children.Clear();
         _sectorPaths.Clear();
+        _sectorVisuals.Clear();
         DialShadow.Opacity = 0;
         DialSurface.Visibility = Visibility.Collapsed;
 
@@ -563,13 +579,20 @@ public partial class RadialMenuControl : UserControl
             startAngle + _gap / 2, endAngle - _gap / 2, rounded: true);
         geom.Freeze();
 
+        var sectorCenter = RadialGeometry.GetSectorCenter(center, innerR, outerR, startAngle, endAngle);
+        var pathScale = new ScaleTransform(1, 1, sectorCenter.X, sectorCenter.Y);
+        var pathTransform = new TransformGroup();
+        pathTransform.Children.Add(pathScale);
+        pathTransform.Children.Add(ring.Rotation);
+
         bool isDualInner = PresentationMode == RadialPresentationMode.DualLayerRing && !outer && _outerSectors.Count > 0;
+        double baseStroke = isDualInner ? 0.85 : 1;
         var path = new Path
         {
             Data = geom,
             Fill = _glassFill,
             Stroke = _edge,
-            StrokeThickness = isDualInner ? 0.85 : 1,
+            StrokeThickness = baseStroke,
             Opacity = isDualInner ? 0.90 : 1.0,
             StrokeLineJoin = PenLineJoin.Round,
             RenderTransform = ring.Rotation,
@@ -617,7 +640,6 @@ public partial class RadialMenuControl : UserControl
         });
 
         // Icon and label
-        var sectorCenter = RadialGeometry.GetSectorCenter(center, innerR, outerR, startAngle, endAngle);
         bool compactInner = !outer && _outerSectors.Count > 0 && (endAngle - startAngle) <= 75;
         if (compactInner)
             labelWidth = Math.Min(labelWidth, 64);
@@ -678,6 +700,7 @@ public partial class RadialMenuControl : UserControl
         var layoutOrigin = new Point(sectorCenter.X - labelWidth / 2,
             sectorCenter.Y - (_glass.ShowLabels ? iconSize / 2d + 9 : iconSize / 2d));
         var anchorInLabel = sectorCenter - layoutOrigin;
+        var labelScale = new ScaleTransform(1, 1, anchorInLabel.X, anchorInLabel.Y);
         Canvas.SetLeft(labelPanel, layoutOrigin.X);
         Canvas.SetTop(labelPanel, layoutOrigin.Y);
         labelPanel.RenderTransform = new TransformGroup
@@ -686,6 +709,7 @@ public partial class RadialMenuControl : UserControl
             // icons while moving the label's anchor along the dial.
             Children = new TransformCollection
             {
+                labelScale,
                 FrozenTranslation((Vector)Center - anchorInLabel),
                 ring.CounterRotation,
                 FrozenTranslation(sectorCenter - Center),
@@ -693,7 +717,9 @@ public partial class RadialMenuControl : UserControl
                 FrozenTranslation(new Vector(-layoutOrigin.X, -layoutOrigin.Y))
             }
         };
+        Panel.SetZIndex(labelPanel, 1);
         SectorsCanvas.Children.Add(labelPanel);
+        _sectorVisuals.Add((pathScale, pathTransform, ring.Rotation, labelScale, labelPanel, baseStroke));
     }
 
     private static TranslateTransform FrozenTranslation(Vector offset)
@@ -974,26 +1000,67 @@ public partial class RadialMenuControl : UserControl
 
     private void UpdateHover(int activeIndex)
     {
+        bool animate = IsLoaded && IsVisible && SystemParameters.ClientAreaAnimation;
         for (int i = 0; i < _sectorPaths.Count; i++)
         {
             var path = _sectorPaths[i];
             var sector = (RadialSector)path.Tag;
+            bool hasVisual = i < _sectorVisuals.Count;
             if (i == activeIndex && sector.IsEnabled)
             {
                 path.Fill = _glassHover;
                 path.Stroke = _accent;
-                path.StrokeThickness = 2;
+                path.StrokeThickness = 2.2;
+                if (!SystemParameters.HighContrast) path.Effect = HoverPopShadow;
+                Panel.SetZIndex(path, 10);
+                if (hasVisual)
+                {
+                    var (pScale, pTransform, _, lScale, lbl, _) = _sectorVisuals[i];
+                    path.RenderTransform = pTransform;
+                    Panel.SetZIndex(lbl, 11);
+                    SetHoverScale(pScale, lScale, 1.055, animate, 110);
+                }
                 HubText.Text = _contextual || sector.HasAssignment ? sector.Label : AllowEditing ? "Add action" : "Unassigned";
             }
             else
             {
                 path.Fill = _glassFill;
                 path.Stroke = _edge;
-                path.StrokeThickness = 1;
+                path.StrokeThickness = hasVisual ? _sectorVisuals[i].BaseStroke : 1;
+                path.Effect = null;
+                Panel.SetZIndex(path, 0);
+                if (hasVisual)
+                {
+                    var (pScale, _, ringRot, lScale, lbl, _) = _sectorVisuals[i];
+                    path.RenderTransform = ringRot;
+                    Panel.SetZIndex(lbl, 1);
+                    SetHoverScale(pScale, lScale, 1.0, animate, 90);
+                }
             }
         }
         if (activeIndex == -1)
             HubText.Text = _defaultHubText;
+    }
+
+    private static void SetHoverScale(ScaleTransform pathScale, ScaleTransform labelScale, double target, bool animate, int ms)
+    {
+        if (!animate)
+        {
+            pathScale.BeginAnimation(ScaleTransform.ScaleXProperty, null);
+            pathScale.BeginAnimation(ScaleTransform.ScaleYProperty, null);
+            labelScale.BeginAnimation(ScaleTransform.ScaleXProperty, null);
+            labelScale.BeginAnimation(ScaleTransform.ScaleYProperty, null);
+            pathScale.ScaleX = pathScale.ScaleY = target;
+            labelScale.ScaleX = labelScale.ScaleY = target;
+            return;
+        }
+        var dur = TimeSpan.FromMilliseconds(ms);
+        var ease = new System.Windows.Media.Animation.CubicEase { EasingMode = System.Windows.Media.Animation.EasingMode.EaseOut };
+        var anim = new System.Windows.Media.Animation.DoubleAnimation(target, dur) { EasingFunction = ease };
+        pathScale.BeginAnimation(ScaleTransform.ScaleXProperty, anim);
+        pathScale.BeginAnimation(ScaleTransform.ScaleYProperty, anim);
+        labelScale.BeginAnimation(ScaleTransform.ScaleXProperty, anim);
+        labelScale.BeginAnimation(ScaleTransform.ScaleYProperty, anim);
     }
 
     public void SelectFirst()
