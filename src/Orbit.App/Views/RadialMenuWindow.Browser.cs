@@ -2,12 +2,18 @@ using Microsoft.Extensions.DependencyInjection;
 using Orbit.Actions.Browser;
 using Orbit.Core.Interfaces;
 using Orbit.Core.Models;
+using Orbit.Windows.Processes;
 using Orbit.Windows.Windows;
+using ContextMenu = System.Windows.Controls.ContextMenu;
+using MenuItem = System.Windows.Controls.MenuItem;
 
 namespace Orbit.App.Views;
 
 public partial class RadialMenuWindow
 {
+    private readonly Dictionary<string, Bookmark> _websiteSectors = new();
+    private int _websitePage;
+    private BrowserProfile? _websiteBrowserProfile;
     private long _lastBrowserRotaryTick;
     private double _browserRotaryLastPercent = 50;
     private bool _browserStepBusy;
@@ -88,13 +94,13 @@ public partial class RadialMenuWindow
         });
 
         // High-frequency outer shortcuts
+        AddOuter("Sites", "\uE71B", () => LoadWebsitesDialAsync(profile, pushHistory: true));
         AddOuter("Tab Wheel", "\uE737", () => { OpenBrowserTabRotary(profile); return Task.CompletedTask; });
         AddOuter("Zoom Dial", "\uE8A3", () => { OpenBrowserZoomRotary(profile); return Task.CompletedTask; });
         AddOuter("Forward", "\uE72A", () => ExecuteBrowserActionAsync(profile, "browser.navigation.forward"));
         AddOuter("Address", "\uE70F", () => ExecuteBrowserActionAsync(profile, "browser.navigation.address"));
         AddOuter("Find", "\uE721", () => ExecuteBrowserActionAsync(profile, "browser.page.find"));
         AddOuter("Downloads", "\uE896", () => ExecuteBrowserActionAsync(profile, "browser.utility.downloads"));
-        AddOuter("History", "\uE81C", () => ExecuteBrowserActionAsync(profile, "browser.utility.history"));
         AddOuter("DevTools", "\uE943", () => ExecuteBrowserActionAsync(profile, "browser.developer.devtools"));
 
         RadialControl.SetPresentationMode(_glass.UseClassicRadial
@@ -130,13 +136,13 @@ public partial class RadialMenuWindow
             });
         }
 
+        AddTool("Sites", "\uE71B", "#0EA5E9", () => LoadWebsitesDialAsync(profile, pushHistory: true));
         AddTool("Tab Wheel", "\uE737", "#3B82F6", () => { OpenBrowserTabRotary(profile); return Task.CompletedTask; });
         AddTool("Zoom Dial", "\uE8A3", "#10B981", () => { OpenBrowserZoomRotary(profile); return Task.CompletedTask; });
         AddTool("Tabs", "\uE710", "#6366F1", () => { LoadBrowserCategoryRing(profile, BrowserCategory.TabManagement, "Tab Management"); return Task.CompletedTask; });
         AddTool("Navigate", "\uE80F", "#0EA5E9", () => { LoadBrowserCategoryRing(profile, BrowserCategory.Navigation, "Navigation"); return Task.CompletedTask; });
         AddTool("Page", "\uE72C", "#8B5CF6", () => { LoadBrowserCategoryRing(profile, BrowserCategory.PageControls, "Page Controls"); return Task.CompletedTask; });
         AddTool("Utilities", "\uE896", "#F59E0B", () => { LoadBrowserCategoryRing(profile, BrowserCategory.Utilities, "Utilities"); return Task.CompletedTask; });
-        AddTool("Privacy", "\uE72E", "#EC4899", () => { LoadBrowserCategoryRing(profile, BrowserCategory.WindowPrivacy, "Window & Privacy"); return Task.CompletedTask; });
         AddTool("DevTools", "\uE943", "#14B8A6", () => { LoadBrowserCategoryRing(profile, BrowserCategory.Developer, "Developer Tools"); return Task.CompletedTask; });
 
         RadialControl.SetContextInfo("Browser Tools", profile.DisplayName.ToUpperInvariant(), "Select a category · Esc to go back");
@@ -285,5 +291,204 @@ public partial class RadialMenuWindow
             return Task.CompletedTask;
         }
         return SendTargetShortcutAsync(keys);
+    }
+
+    private async Task LoadWebsitesDialAsync(BrowserProfile? profile = null, bool pushHistory = true, int page = 0)
+    {
+        var repo = _serviceProvider.GetRequiredService<IRepository<Bookmark>>();
+        var bookmarks = (await repo.GetAllAsync()).ToList();
+        if (!CanInteract || SessionToken.IsCancellationRequested) return;
+
+        if (bookmarks.Count == 0)
+        {
+            var defaults = new (string Title, string Url, string Color)[]
+            {
+                ("Google", "https://www.google.com", "#4285F4"),
+                ("YouTube", "https://www.youtube.com", "#EF4444"),
+                ("GitHub", "https://github.com", "#6366F1"),
+                ("ChatGPT", "https://chatgpt.com", "#10B981"),
+                ("Gmail", "https://mail.google.com", "#EA4335"),
+                ("Reddit", "https://www.reddit.com", "#F97316")
+            };
+            foreach (var (title, url, color) in defaults)
+            {
+                var bm = new Bookmark { Title = title, Url = url, Color = color, IconGlyph = "\uE774", IsFavorite = true };
+                await repo.InsertAsync(bm);
+                bookmarks.Add(bm);
+            }
+        }
+
+        if (pushHistory && _menu != null) _menuHistory.Push(_menu);
+        ResetVolumeWheel();
+        HideSnippetPreview();
+        _inlineDialActions.Clear();
+        _websiteSectors.Clear();
+        _outerSectors.Clear();
+        _websiteBrowserProfile = profile;
+        _websitePage = Math.Max(0, page);
+
+        var ordered = bookmarks
+            .OrderByDescending(b => b.IsFavorite)
+            .ThenByDescending(b => b.ClickCount)
+            .ThenBy(b => b.Title, StringComparer.OrdinalIgnoreCase)
+            .ToList();
+
+        const int innerSlots = 6;
+        int startIdx = _websitePage * innerSlots;
+        if (startIdx >= ordered.Count && _websitePage > 0)
+        {
+            _websitePage = 0;
+            startIdx = 0;
+        }
+
+        var menu = new RadialMenu { Name = "Websites", SectorCount = 6 };
+        _menu = menu;
+
+        void AddSiteSector(ICollection<RadialSector> target, Bookmark bm, bool inner)
+        {
+            var captured = bm;
+            var id = $"site-{(inner ? "i" : "o")}-{target.Count}";
+            _websiteSectors[id] = captured;
+            _inlineDialActions[id] = () => OpenWebsiteBookmarkAsync(captured, repo);
+            target.Add(new RadialSector
+            {
+                MenuId = menu.Id,
+                Index = target.Count,
+                Label = captured.IsFavorite ? $"★ {captured.Title}" : captured.Title,
+                ActionId = id,
+                IconGlyph = string.IsNullOrWhiteSpace(captured.IconGlyph) ? "\uE774" : captured.IconGlyph,
+                Color = string.IsNullOrWhiteSpace(captured.Color) ? "#0EA5E9" : captured.Color,
+                IsEnabled = true
+            });
+        }
+
+        foreach (var bm in ordered.Skip(startIdx).Take(innerSlots))
+            AddSiteSector(menu.Sectors, bm, inner: true);
+
+        while (menu.Sectors.Count < innerSlots)
+        {
+            var addId = $"site-add-empty-{menu.Sectors.Count}";
+            _inlineDialActions[addId] = AddWebsiteBookmarkAsync;
+            menu.Sectors.Add(new RadialSector
+            {
+                MenuId = menu.Id,
+                Index = menu.Sectors.Count,
+                Label = "Add Site",
+                ActionId = addId,
+                IconGlyph = "\uE710",
+                Color = "#6366F1",
+                IsEnabled = true
+            });
+        }
+
+        if (_websitePage > 0)
+            AddOuter("Prev Page", "\uE72B", () => LoadWebsitesDialAsync(_websiteBrowserProfile, pushHistory: false, page: _websitePage - 1));
+
+        foreach (var extra in ordered.Skip(startIdx + innerSlots).Take(6))
+            AddSiteSector(_outerSectors, extra, inner: false);
+
+        if (startIdx + innerSlots < ordered.Count)
+            AddOuter("Next Page", "\uE72A", () => LoadWebsitesDialAsync(_websiteBrowserProfile, pushHistory: false, page: _websitePage + 1));
+
+        AddOuter("Add Site", "\uE710", AddWebsiteBookmarkAsync);
+        AddOuter("Back", "\uE72B", async () =>
+        {
+            if (!await NavigateBackAsync()) CloseWithFade();
+        });
+
+        RadialControl.SetPresentationMode(RadialPresentationMode.DualLayerRing);
+        RadialControl.SetContextInfo("Websites", "BOOKMARKS", "Click to open · Right-click to manage · Esc to go back");
+        RadialControl.SetMenu(menu, outerSectors: _outerSectors.Count > 0 ? _outerSectors : null);
+    }
+
+    private Task OpenWebsiteBookmarkAsync(Bookmark bookmark, IRepository<Bookmark> repo) => ExecuteAfterDismissalAsync(async _ =>
+    {
+        bookmark.ClickCount++;
+        bookmark.ModifiedAt = DateTime.UtcNow;
+        await repo.UpdateAsync(bookmark);
+        var ok = _serviceProvider.GetRequiredService<ProcessService>().OpenUrl(bookmark.Url);
+        if (ok)
+            _serviceProvider.GetService<INotificationService>()?.ShowSuccess(bookmark.Title, "Website");
+        else
+            _serviceProvider.GetService<INotificationService>()?.ShowError($"Could not open {bookmark.Url}", "Website");
+    });
+
+    private async Task AddWebsiteBookmarkAsync()
+    {
+        _suppressOutsideDismissal = true;
+        Orbit.App.ViewModels.ActionAssignment? chosen = null;
+        try
+        {
+            chosen = WebsiteLinkWindow.Choose(this);
+        }
+        finally
+        {
+            _suppressOutsideDismissal = false;
+            if (CanInteract) Activate();
+        }
+
+        if (chosen == null || string.IsNullOrWhiteSpace(chosen.Id)) return;
+
+        var repo = _serviceProvider.GetRequiredService<IRepository<Bookmark>>();
+        var bm = new Bookmark
+        {
+            Title = string.IsNullOrWhiteSpace(chosen.Name) ? chosen.Id : chosen.Name,
+            Url = chosen.Id,
+            IconGlyph = "\uE774",
+            Color = "#0EA5E9",
+            IsFavorite = true
+        };
+        await repo.InsertAsync(bm);
+        _serviceProvider.GetService<INotificationService>()?.ShowSuccess($"Added {bm.Title}", "Websites");
+        await LoadWebsitesDialAsync(_websiteBrowserProfile, pushHistory: false, page: 0);
+    }
+
+    private void OpenWebsiteContextMenu(Bookmark bookmark)
+    {
+        var repo = _serviceProvider.GetRequiredService<IRepository<Bookmark>>();
+        var menu = new ContextMenu();
+
+        var openItem = new MenuItem { Header = $"Open {bookmark.Title}" };
+        openItem.Click += (_, _) => _ = OpenWebsiteBookmarkAsync(bookmark, repo);
+        menu.Items.Add(openItem);
+
+        var copyItem = new MenuItem { Header = "Copy URL" };
+        copyItem.Click += async (_, _) =>
+        {
+            await _serviceProvider.GetRequiredService<IClipboardService>().SetTextAsync(bookmark.Url);
+            _serviceProvider.GetService<INotificationService>()?.ShowSuccess("URL copied", bookmark.Title);
+            Dismiss();
+        };
+        menu.Items.Add(copyItem);
+
+        var favItem = new MenuItem { Header = bookmark.IsFavorite ? "Remove from favorites" : "Pin to favorites" };
+        favItem.Click += async (_, _) =>
+        {
+            bookmark.IsFavorite = !bookmark.IsFavorite;
+            bookmark.ModifiedAt = DateTime.UtcNow;
+            await repo.UpdateAsync(bookmark);
+            await LoadWebsitesDialAsync(_websiteBrowserProfile, pushHistory: false, page: _websitePage);
+        };
+        menu.Items.Add(favItem);
+
+        var addItem = new MenuItem { Header = "Add new website…" };
+        addItem.Click += (_, _) => _ = AddWebsiteBookmarkAsync();
+        menu.Items.Add(addItem);
+
+        var removeItem = new MenuItem { Header = "Delete website" };
+        removeItem.Click += async (_, _) =>
+        {
+            await repo.DeleteAsync(bookmark.Id);
+            await LoadWebsitesDialAsync(_websiteBrowserProfile, pushHistory: false, page: _websitePage);
+        };
+        menu.Items.Add(removeItem);
+
+        _editorMenu = menu;
+        menu.Closed += (_, _) =>
+        {
+            if (ReferenceEquals(_editorMenu, menu)) _editorMenu = null;
+        };
+        menu.PlacementTarget = this;
+        menu.IsOpen = true;
     }
 }

@@ -159,6 +159,11 @@ public partial class RadialMenuWindow : OverlayWindow
             OpenQuickTextContextMenu(qtSnippet);
             return;
         }
+        if (sector.ActionId is { } siteId && _websiteSectors.TryGetValue(siteId, out var siteBookmark))
+        {
+            OpenWebsiteContextMenu(siteBookmark);
+            return;
+        }
         if (_contextSnapshot != null)
         {
             OpenContextSectorEditor(sector);
@@ -360,6 +365,7 @@ public partial class RadialMenuWindow : OverlayWindow
         _contextActions.Clear();
         _inlineDialActions.Clear();
         _quickTextSectors.Clear();
+        _websiteSectors.Clear();
         _currentFolderDial = null;
         _currentQuickTextDial = null;
         _folderFilter = string.Empty;
